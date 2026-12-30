@@ -1,0 +1,136 @@
+// The way to libVLC: a small program beside the app (bin/engine.py) that is asked and answers.
+var engine = none
+var asks = [:]
+var nth = 0
+var falls = []
+var leaving = false
+var spared = false
+state broken = ""
+state way = [is: "none", t: 0, of: 0]     // how it plays just now: opens, waits, plays, rests, ends
+state made = none                         // what the thing that plays is made of: tracks, chapters, size, names
+
+func begin_() {
+    for f in ["vlc.tar.gz", "LICENCES.txt"] { try app.program(f) }
+    let pack = try app.program("vlc.tar.gz"); let p = try app.program("engine.py")
+    if p == none or pack == none and app.env("VLC_TRY") == none { broken = "This app does not run on this kind of computer"; return }
+    // (up to astraOS 27.1.2 "Now playing" writes over the first three functions that an app has given away: these are for it)
+    if not spared { spared = true; for i in 0..2 { try process.start(["true"], onEnd: { c in none }) { s in none } } }
+    try { engine = process.start(["env", "VLC_SUBS=" + str(me_.words), "python3", p, files.path("app:x").folder, pack ?? "", "vlc"], onEnd: { c in ended(c) }) { s in hear(s) } } catch e { broken = str(e); return }
+    vlc_("loud", [x: me_.loud]); if me_.equal.on { equal_() }; if me_.speed != 1 { me_.speed = 1 }
+}
+func ended(c) {
+    engine = none; let l = asks; asks = [:]; for k, g in l { g.open([wrong: "The player has stopped"]) }
+    if leaving { return }
+    falls = falls.filter({ it > now() - 60 }); falls.add(now()); let at = way.t; let what = here_
+    if falls.count > 3 { broken = "The player stops again and again"; shut(); return }
+    spawn { sleep(falls.count * 0.5); if engine == none { begin_(); if what != none and again_ { again_ = false; start_(what, at) } else { shut() } } }
+}
+var again_ = false        // after its settings were changed the player begins anew, and goes on where it was
+func anew_() { again_ = here_ != none; if engine != none { engine.end() } }
+func hear(s) {
+    let m = try s.json(); if m == none { return }
+    if m.on == "at" { if m.n == num_ { let old = way["is"]; way = [is: m["is"], t: m.t, of: m.of]; if old != m["is"] { live_() } else if floor(m.t) % 5 == 0 { live_() }; if floor(m.t) % 8 == 0 { keep() } } }
+    else if m.on == "made" { if m.n == num_ { let first_ = made == none; made = m; if first_ { live_() } } }
+    else if m.on == "list" { if m.n == num_ { spread_(m.of, m["is"]) } }
+    else if m.on == "over" { if m.n == num_ { done_(m.wrong == true) } }
+    else if m.on == "gone" { broken = m.why }
+    else { let g = asks[str(m.id)]; if g != none { asks.remove(str(m.id)); g.open(m) } }
+}
+/// Asks one thing and waits for the answer.
+func vlc(what, with = [:]) {
+    if engine == none { throw t("The player has stopped") }
+    nth += 1; let k = str(nth); let g = gate(); asks[k] = g
+    let q = with.copy(); q["do"] = what; q["id"] = nth; engine.write(json(q, line: true) + "\n")
+    let r = g.wait(); if (r.wrong ?? "") != "" { throw t(r.wrong) }
+    return r["is"]
+}
+/// Says one thing and goes on; what goes wrong is shown.
+func vlc_(what, with = [:]) { spawn { try { vlc(what, with) } catch e { hint_(str(e), "warning.fill", true) } } }
+
+// What the person keeps: on this computer, and nowhere else
+save me_ = [loud: 100, words: 100, speed: 1, near: true, card: true, tongue: "", sub: "", again: "no", mixed: false, tab: "home",
+    equal: [on: false, pre: 12, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], name: "Flat"], look: [on: false, contrast: 1, brightness: 1, saturation: 1, gamma: 1, hue: 0]]
+save seen = [:]          // path → where one had stopped, how long it is, when
+save known = [:]         // path → what a file is: length, size, title, artist, its picture
+save past = []           // what was opened lately: path, name, when
+save places = []         // folders that the person has added
+save streams = []        // addresses that were opened
+
+let FILMS = ["mp4", "mkv", "webm", "mov", "avi", "m4v", "mpg", "mpeg", "ogv", "ts", "m2ts", "wmv", "flv", "3gp", "vob", "iso", "asf", "divx", "rm", "rmvb"]
+let SONGS = ["mp3", "flac", "ogg", "opus", "m4a", "wav", "aac", "wma", "aiff", "ape", "mka", "ac3", "mod", "xm", "mid"]
+let LISTS = ["m3u", "m3u8", "pls", "xspf"]
+let WORDS = ["srt", "ass", "ssa", "vtt", "sub", "idx", "smi"]
+
+// What plays, and what comes after it
+state queue = []          // [path, name]
+state here_ = none        // the one that plays
+state num_ = 0            // which opening it is
+state busy = false        // it opens
+state wrong = ""          // why it does not play
+state span = none         // from A to B: [a, b], b may be missing
+state shape = [ratio: "", crop: "", comb: ""]
+state late = [sub: 0, sound: 0]
+
+func nameOf(p) { return p.has("://") ? (p.starts("dvd") ? "DVD" : p.starts("bluray") ? "Blu-ray" : p.starts("cdda") ? t("Audio disc") : p.starts("vcd") ? "Video CD" : p.after("://").before("?").split("/").last.unurl()) : p.stem }
+func item_(p, name = "") { let n = name.trim(); return [path: p, name: n == "" or n == p.name ? (nameOf(p) == "" ? p : nameOf(p)) : n, id: uuid()] }
+/// Plays these, from the one with this number on.
+func play_(l, i = 0) { let q = l.map({ kind(it) == "text" ? item_(it) : it.id != none ? it : item_(it.path, it.path.has("://") ? it.name : title_(it)) }); if q.empty { return }; queue = q; let x = q[i] ?? q.first; if me_.mixed { let r = q.filter({ it.id != x.id }).shuffled(); r.insert(0, x); queue = r }; start_(x) }
+func add_(l) { queue.addAll(l.map({ kind(it) == "text" ? item_(it) : it })); if here_ == none { start_(queue.first) } else { hint_(l.count == 1 ? t("It comes at the end of the list") : t("{} come at the end of the list", l.count), "queue") } }
+func start_(x, from = none) {
+    if engine == none { begin_() }; if engine == none { return }
+    keep(); here_ = x; made = none; wrong = ""; busy = true; span = none; way = [is: "opens", t: 0, of: 0]; idle = 0; shape = [ratio: "", crop: "", comb: ""]; late = [sub: 0, sound: 0]; num_ += 1
+    let s = from ?? (me_.near ? seen[x.path]?.at ?? 0 : 0); let more = []; if not me_.card { more.add("avcodec-hw=none") }; if me_.tongue != "" { more.add("audio-language=" + me_.tongue) }; if me_.sub == "none" { more.add("sub-track=-1"); more.add("no-spu") } else if me_.sub != "" { more.add("sub-language=" + me_.sub) }
+    let mine = num_; let back_ = s > 15 and from == none ? s - 2 : from ?? 0
+    spawn { try { vlc("open", [path: x.path, start: back_, more: more, n: num_]); if me_.speed != 1 { vlc("speed", [x: me_.speed]) }; if me_.look.on { look_() }; if from == none { if back_ > 0 { hint_(t("Goes on at {}", clockText(back_)), "clock-counter-clockwise") }; past = past.filter({ it.path != x.path }); past.insert(0, [path: x.path, name: x.name, when: now()]); past = past.take(40) } } catch e { if num_ != mine { return }; wrong = str(e); busy = false; way = [is: "none", t: 0, of: 0] } }
+}
+/// A list, a folder or a disc has opened up: what is in it takes its place.
+func spread_(of, l) { let i = queue.findIndex({ it.id == here_?.id }) ?? 0; let n = l.map({ item_(it.path, it.name) }); let q = queue.take(i); q.addAll(n); q.addAll(queue.drop(i + 1)); queue = q; if not n.empty { start_(n.first) } }
+func done_(bad) { let x = here_; if bad { wrong = t("This cannot be played"); busy = false; way = [is: "none", t: 0, of: 0]; live_(); if queue.count > 1 { let n = num_; spawn { sleep(2.5); if num_ == n and wrong != "" { next_(true) } } }; return }; if x != none { seen.remove(x.path) }; if me_.again == "one" { start_(x, 0) } else { next_(true) } }
+func next_(own = false) { let i = queue.findIndex({ it.id == here_?.id }) ?? -1; if i + 1 < queue.count { start_(queue[i + 1]) } else if me_.again == "all" and not queue.empty { start_(queue.first) } else if own { shut() } }
+func prev_() { if way.t > 4 { seek_(0); return }; let i = queue.findIndex({ it.id == here_?.id }) ?? 0; if i > 0 { start_(queue[i - 1]) } else { seek_(0) } }
+func toggle_() { if here_ == none { return }; let on = way["is"] == "rests"; vlc_("pause", [on: not on]); idle = 0 }
+func seek_(s) { if here_ == none or made?.can == false { return }; let x = max(0, min(way.of > 0 ? way.of - 0.5 : s, s)); way = [is: way["is"], t: x, of: way.of]; vlc_("seek", [t: x]); idle = 0 }
+func skip_(d) { seek_(way.t + d); flash_(d > 0 ? "clock-clockwise" : "clock-counter-clockwise", (d > 0 ? "+" : "−") + str(abs(d)) + " s") }
+func loud_(x) { me_.loud = round(max(0, min(200, x))); vlc_("loud", [x: me_.loud]); if muted { muted = false; vlc_("mute", [on: false]) }; idle = 0 }
+state muted = false
+func mute_() { muted = not muted; vlc_("mute", [on: muted]); idle = 0; flash_(muted ? "speaker-x.fill" : "speaker-high.fill", "") }
+func speed_(x) { me_.speed = round(max(0.25, min(4, x)), to: 2); vlc_("speed", [x: me_.speed]); idle = 0; flash_("gauge", str(me_.speed) + "×") }
+func shut() { keep(); here_ = none; made = none; wrong = ""; busy = false; span = none; way = [is: "none", t: 0, of: 0]; num_ += 1; panel = ""; if engine != none { vlc_("stop") }; app.live(none); if little { small_() } }
+func keep() { let x = here_; if x == none or way.of < 60 { return }; if x.path.has("://") and not x.path.starts("http") { return }; if way.t > 15 and way.t < way.of * 0.95 { seen[x.path] = [at: way.t, of: way.of, name: x.name, when: now()] } else if way.t > 15 { seen.remove(x.path) } }
+func live_() { let x = here_; if x == none or made == none { return }; let a = made.about; app.live(made.film ? "video" : "music", titleOf(), a.artist ?? "", image: a.art ?? "", on: way["is"] != "rests", at: way.t, of: way.of, onToggle: { toggle_() }, onNext: { next_() }, onBack: { prev_() }) }
+func titleOf() { let a = made?.about; let n = a?.title ?? ""; return n == "" or n == here_?.path.name ? here_?.name ?? "" : n }
+
+// The equalizer, the picture, the subtitles
+func equal_() { let e = me_.equal; vlc_("equal", [on: e.on, pre: e.pre, bands: e.bands]) }
+func look_() { let l = me_.look; vlc_("look", [on: l.on, contrast: l.contrast, brightness: l.brightness, saturation: l.saturation, gamma: l.gamma, hue: l.hue]) }
+func late_(k, x) { late[k] = round(x, to: 2); late = late; vlc_("late", k == "sub" ? [sub: late.sub] : [sound: late.sound]); flash_(k == "sub" ? "subtitles" : "waveform", (late[k] > 0 ? "+" : "") + str(late[k]) + " s") }
+func words_() { let f = files.pick(kinds: WORDS, from: here_.path.starts("/") ? here_.path.folder : files.folder("Videos")); if f != none { spawn { try { vlc("subfile", [path: f]); hint_(t("Subtitles from “{}”", f.name), "subtitles") } catch e { hint_(str(e), "warning.fill", true) } } } }
+func shot_() { let d = files.folder("Pictures"); let p = files.free(d + "/" + (titleOf().replace("/", "-")) + " " + clockText(way.t).replace(":", ".") + ".png"); spawn { try { vlc("shot", [path: p]); white = now(); hint_(t("The picture is in Pictures"), "camera.fill"); shotAt = p } catch e { hint_(str(e), "warning.fill", true) } } }
+state white = 0
+var shotAt = ""
+/// From A to B: the first press marks A, the second B, the third lets go.
+func span_() { if span == none { span = [way.t, none]; hint_(t("From {} on. Press again where it shall end.", clockText(way.t)), "repeat") } else if span[1] == none { if way.t > span[0] + 0.5 { span = [span[0], way.t]; vlc_("loop", [a: span[0], b: span[1]]); hint_(t("Repeats {} to {}", clockText(span[0]), clockText(span[1])), "repeat") } } else { span = none; vlc_("loop"); hint_(t("No more repeating"), "repeat") } }
+
+// What is on the computer
+state films = none
+state songs = none
+state discs = []
+var want = []
+var reading = 0
+func walk(d, o, kinds, deep) { for f in try files.list(d) ?? [] { if f.dir { if deep < 6 and not f.name.starts(".") { walk(f.path, o, kinds, deep + 1) } } else if (f.ext ?? "").lower() in kinds { o.add(f) } } }
+func gather() { spawn { let o = []; let s = []; for d in [files.folder("Videos"), files.folder("Downloads")].filter({ (it ?? "") != "" }) { walk(d, o, FILMS, 0) }; for d in [files.folder("Music")] { walk(d, s, SONGS, 0) }; for d in places { walk(d, o, FILMS, 0); walk(d, s, SONGS, 0) }; films = one_(o).sorted(by: "time", down: true); songs = one_(s).sortBy({ it.name.lower() }) } }
+func one_(l) { let k = [:]; return l.filter({ let n = k[it.path] == none; k[it.path] = true; n }) }
+func learn(f) { let k = known[f.path]; if k != none and k.time == f.time or want.some({ it.path == f.path }) { return }; want.add(f); if reading < 2 { reading += 1; spawn { while not want.empty { let x = want.shift(); try learnOne(x) }; reading -= 1 } } }
+func learnOne(f) {
+    known[f.path] = [time: f.time, len: 0]; let r = process.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", f.path]); if not r.ok { return }
+    let j = r.text.json(); let v = (j.streams ?? []).find({ it.codec_type == "video" }); let g = j.format?.tags ?? [:]; let len = (j.format?.duration ?? "0").number() ?? 0; let song_ = (f.ext ?? "").lower() in SONGS; let still = files.path("app:stills/" + uuid() + ".jpg"); files.make(files.path("app:stills"))
+    if v != none { let c = ["ffmpeg", "-v", "quiet", "-y"]; if not song_ { c.addAll(["-ss", str(min(len * 0.12, 90))]) }; c.addAll(["-i", f.path, "-an", "-frames:v", "1", "-vf", "scale=480:-1", still]); try process.run(c) }
+    known[f.path] = [time: f.time, len: len, w: song_ ? 0 : v?.width ?? 0, h: song_ ? 0 : v?.height ?? 0, still: files.exists(still) ? still : "", title: g.title ?? g.TITLE ?? "", artist: g.artist ?? g.ARTIST ?? "", album: g.album ?? g.ALBUM ?? ""]
+}
+func discs_() { spawn { let l = try vlc("discs"); if l != none { discs = l } } }
+
+// What is opened
+func opened(l) { let o = []; for p in l { if p.starts("vlc://") { continue }; if p.has("://") { o.add(p) } else { let e = p.ext.lower(); if e in WORDS and here_ != none { vlc_("subfile", [path: p]) } else if files.info(p)?.dir == true { let f = []; let kinds = FILMS.copy(); kinds.addAll(SONGS); walk(p, f, kinds, 0); o.addAll(f.map({ it.path })) } else { o.add(p) } } }; if not o.empty { play_(o) } }
+func pickFile() { let k = FILMS.copy(); k.addAll(SONGS); k.addAll(LISTS); let f = files.pick(kinds: k, many: true, from: files.folder("Videos")); if f != none { opened(kind(f) == "list" ? f : [f]) } }
+func pickFolder() { let f = files.pick(folder: true, from: files.folder("Videos")); if f != none { opened([f]) } }
+func openStream(s) { let a = s.trim(); if a == "" { return }; if not a.has("://") { a = "https://" + a }; streams = streams.filter({ it != a }); streams.insert(0, a); streams = streams.take(30); form = ""; play_([a]) }

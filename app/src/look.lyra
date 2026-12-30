@@ -1,0 +1,70 @@
+// How it looks: the orange of the cone, round things that give way when one presses them.
+let ORANGE = #ff8800
+let DEEP = #e85e00
+let TABS = [["home", "Home", "house"], ["films", "Videos", "film-strip"], ["songs", "Music", "music-notes"], ["net", "Network", "globe-hemisphere-west"], ["discs", "Discs", "disc"]]
+state over = ""
+state form = ""          // what stands above the window: "net", "settings"
+state remark = none
+state sign_ = none       // a sign in the middle of the film: what was just done
+state idle = 0
+state panel = ""         // beside the film: "queue", "effects", "facts"
+state little = false
+state find = ""
+
+func hint_(s, sym = "check", bad = false) { remark = [text: t(s), at: now(), sym: sym, bad: bad] }
+func flash_(sym, words_) { sign_ = [sym: sym, text: words_, at: now(), id: uuid()] }
+
+component round_(sym, words_, run, z = 38, on = false) { stack { symbol(sym, z * 0.52).color(on ? ORANGE : .text) }.size(z, z).round(z / 2).hover().press(0.82).tip(words_).onTap { run() } }
+/// A round button over the film, where everything is white.
+component key_(sym, words_, run, z = 40, on = false) { stack { symbol(sym, z * 0.5).color(on ? ORANGE : #ffffff).id(sym).enter(.pop); if on { stack { gap() }.size(4, 4).round(2).background(ORANGE).at(0.5, 1).offset(0, -2).enter(.pop) } }.size(z, z).round(z / 2).hover(#ffffff22).press(0.8).tip(words_).onTap { run() } }
+component big_(name, sym, run) { row(gap: 8) { symbol(sym, 17).color(#ffffff); text(name, 14).weight(650).color(#ffffff).lines(1) }.center().padding(19, 0).height(42).round(21).background(gradient(#ff9d1f, DEEP)).shadow(16, 6).press(0.92).onTap { run() } }
+component soft_(name, sym, run) { row(gap: 8) { symbol(sym, 17).color(ORANGE); text(name, 14).weight(620).lines(1) }.center().padding(17, 0).height(42).round(21).background(.field).hover().press(0.92).onTap { run() } }
+component pill_(name, on, run) { text(name, 13).weight(600).color(on ? #ffffff : .text).padding(13, 7).round(16).background(on ? ORANGE : .field).press(0.93).onTap { run() } }
+component toast() { row(gap: 10) { symbol(remark.sym, 17).color(remark.bad ? #ff9f0a : ORANGE); text((remark.text), 13.5).weight(600).color(#ffffff).lines(3).maxWidth(440); if remark.sym == "camera.fill" and shotAt != "" { text("Show", 13.5).weight(700).color(ORANGE).padding(4, 0).press(0.92).onTap { board.launch("files", [shotAt.folder]) } } }.padding(17, 11).round(20).background(#1c1c1ef0).shadow(24, 10) }
+
+// The cone: it stands there when there is no picture, and hops with the music
+component cone_(z, plays = false) { let k = floor(now() * 2.4) % 2; stack { stack { gap() }.size(z * (plays and k == 1 ? 0.5 : 0.74), z * 0.09).round(z * 0.05).background(#00000055).at(0.5, 1).spring("bouncy"); appIcon(z * 0.82).at(0.5, 0.5).offset(0, plays and k == 1 ? -z * 0.1 : 0).scale(plays and k == 0 ? 0.97 : 1).spring("bouncy") }.size(z, z) }
+
+func hueOf(s) { let n = 0; for c in s.letters().take(12) { n = (n * 31 + c.code()) % 360 }; return n }
+/// The picture of a file: the one in it, or one of its frames, or a sign on a colour of its own.
+component face_(p, w, h, r = 10, z = none) { let k = known[p]; let song_ = p.ext.lower() in SONGS; let u = hueOf(p.stem); stack {
+    stack { symbol(song_ ? "music-note" : p.has("://") ? "globe-hemisphere-west" : "film-slate", z ?? min(w, h) * 0.34).color(#ffffff90) }.fill().background(gradient(hsv(u / 360, 0.5, 0.62), hsv((u + 40) % 360 / 360, 0.6, 0.28), kind: "slant"))
+    if (k?.still ?? "") != "" { photo(k.still).fill().enter(.fade) }
+}.size(w, h).round(r).clip() }
+
+func title_(f) { let k = known[f.path]; return (k?.title ?? "") != "" and f.path.ext.lower() in SONGS ? k.title : f.path.stem }
+func sharp_(k) { let h = max(k?.h ?? 0, (k?.w ?? 0) * 9 / 16); return h >= 2100 ? "4K" : h >= 1400 ? "1440p" : h >= 1060 ? "1080p" : h >= 700 ? "720p" : h > 0 ? str(round(h)) + "p" : "" }
+component menuOf(f, l, i) { let x = f; let q = l; let n = i; command("Play", symbol: "play") { play_(q, n) }; command("From the beginning", symbol: "arrow-counter-clockwise", disabled: seen[x.path] == none) { seen.remove(x.path); play_(q, n) }; command("At the end of the list", symbol: "queue") { add_([x.path]) }; if x.path.starts("/") { line(); command("Show in Files", symbol: "folder-open") { board.launch("files", [x.path.folder]) } } }
+
+component film_(f, w, l, i, tag = "a") { let k = known[f.path]; let s = seen[f.path]; let id = tag + f.path; let on = over == id; let h = w * 9 / 16; let q = l; let n = i; let x = f
+    column(gap: 8, align: .fill) { stack { face_(f.path, w, h, 14)
+            stack { gap() }.fill().background(#00000059).opacity(on ? 1 : 0); stack { symbol("play.fill", 21).color(#ffffff) }.size(52, 52).round(26).background(gradient(#ff9d1f, DEEP)).shadow(18, 6).scale(on ? 1 : 0.3).opacity(on ? 1 : 0).spring("bouncy")
+            if (k?.len ?? 0) > 0 { text(clockText(k.len), 11.5).weight(650).digits().color(#ffffff).padding(7, 3).round(8).background(#000000a8).at(1, 1).offset(-8, s != none ? -13 : -8) }; if sharp_(k) != "" { text(sharp_(k), 11).weight(700).color(#ffffff).padding(7, 3).round(8).background(#000000a8).at(0, 0).offset(8, 8) }
+            if s != none and (s.of ?? 0) > 0 { stack { stack { gap() }.fill().background(#ffffff55); stack { gap() }.size(max(5, w * min(1, s.at / s.of)), 5).background(ORANGE).at(0, 0.5) }.size(w, 5).at(0, 1) } }.size(w, h).round(14).clip().shadow(on ? 26 : 10, on ? 12 : 4).offset(0, on ? -4 : 0).spring("bouncy")
+        text((f.path.has("://") ? nameOf(f.path) : f.path.stem), 13.5).weight(620).lines(1); if s != none { small(t("{} left", clockText(max(0, s.of - s.at)))) } else if f.size != none { small(f.size.bytes()) }
+    }.width(w).press(0.96).id(id).onHover { h_ in if h_ { over = id } else if over == id { over = "" } }.onShow { if x.time != none { learn(x) } }.onTap { play_(q, n) }.context { menuOf(x, q, n) } }
+
+component song_(f, l, i) { let k = known[f.path]; let on = here_?.path == f.path; let x = f; let q = l; let n = i; row(gap: 13) { face_(f.path, 42, 42, 9)
+    column(gap: 2, align: .start) { text((title_(f)), 14).weight(600).lines(1).color(on ? ORANGE : .text); if (k?.artist ?? "") != "" { text((k.artist), 12.5).color(.text2).lines(1) } }.fillWidth(); if win.width > 820 { text((k?.album ?? ""), 13).color(.text2).lines(1).width(220) }; if on and way["is"] == "plays" { symbol("speaker-high.fill", 15).color(ORANGE).enter(.pop) }; text((k?.len ?? 0) > 0 ? clockText(k.len) : "", 12.5).digits().color(.text2).width(50)
+}.padding(10, 6).round(13).background(on ? #ff88001f : .clear).hover().press(0.985).id(f.path).onShow { learn(x) }.onTap { play_(q, n) }.context { menuOf(x, q, n) } }
+
+/// How far it is, with the chapters as gaps and the piece from A to B.
+state pulled = none
+component time_(w) { let long = max(0.01, way.of); let v = pulled ?? min(1, way.t / long); let on = over == "time" or pulled != none; let tall = on ? 8 : 5; stack {
+    stack { stack { gap() }.fill().background(#ffffff40)
+        if span != none { let b = span[1] ?? way.t; stack { gap() }.size(max(3, w * (b - span[0]) / long), tall).background(#ffffff80).at(0, 0.5).offset(w * span[0] / long, 0) }
+        stack { gap() }.size(max(tall, w * v), tall).background(gradient(#ffab2e, #ff7a00)).at(0, 0.5)
+        for c in (made?.chapters ?? []).drop(1) { stack { gap() }.size(2.5, tall).background(#000000c0).at(0, 0.5).offset(w * c.at / long - 1, 0) } }.size(w, tall).round(tall / 2).clip()
+    stack { gap() }.size(16, 16).round(8).background(#ffffff).shadow(8, 2).at(0, 0.5).offset(max(0, min(w - 16, w * v - 8)), 0).scale(on ? 1 : 0).spring("bouncy")
+    if pulled != none { let c = chapterAt(pulled * long); column(gap: 1, align: .center) { text(clockText(pulled * long), 12.5).weight(700).digits().color(#ffffff); if c != "" { text((c), 11.5).color(#ffffffc0).lines(1).maxWidth(180) } }.padding(10, 5).round(12).background(#1c1c1ef2).at(0, 0).offset(max(0, min(w - 70, w * pulled - 30)), -40).enter(.pop) }
+}.size(w, 22).onHover { h in if h { over = "time" } else if over == "time" { over = "" } }.onTap { p in seek_(max(0, min(1, p.x / w)) * way.of) }.onDrag { d in idle = 0; let x = max(0, min(1, d.x / w)); if d.end == true { pulled = none; seek_(x * way.of) } else { pulled = x } } }
+func chapterAt(s) { let n = ""; let i = 1; for c in made?.chapters ?? [] { if c.at <= s + 0.01 { n = (c.name ?? "") == "" ? t("Chapter {}", i) : c.name }; i += 1 }; return n }
+/// The volume: VLC goes on beyond what was meant, up to twice as loud.
+component loudLine(w) { let v = (muted ? 0 : me_.loud) / 200; let on = over == "loud"; stack {
+    stack { stack { gap() }.fill().background(#ffffff40); stack { gap() }.size(max(5, w * v), 5).background(me_.loud > 100 and not muted ? gradient(#ffffff, #ff5a00) : #ffffff).at(0, 0.5); stack { gap() }.size(2, 5).background(#00000080).at(0.5, 0.5) }.size(w, 5).round(3).clip()
+    stack { gap() }.size(14, 14).round(7).background(#ffffff).shadow(6, 2).at(0, 0.5).offset(max(0, min(w - 14, w * v - 7)), 0).scale(on ? 1 : 0).spring("bouncy")
+}.size(w, 26).tip(str(me_.loud) + " %").onHover { h in if h { over = "loud" } else if over == "loud" { over = "" } }.onTap { p in loud_(p.x / w * 200) }.onDrag { d in let x = d.x / w * 200; loud_(abs(x - 100) < 5 ? 100 : x) }.onWheel { d in loud_(me_.loud - (d.dy > 0 ? 4 : -4)) } }
+/// A line that stands upright, from low to high, zero in the middle.
+component upright(v, low, high, h, run) { let x = (v - low) / (high - low); let zero = (0 - low) / (high - low); stack { stack { gap() }.size(5, h).round(3).background(#ffffff26); stack { gap() }.size(5, max(2, abs(x - zero) * h)).round(3).background(ORANGE).at(0.5, 0).offset(0, h * (1 - max(x, zero))); stack { gap() }.size(17, 17).round(9).background(#ffffff).shadow(7, 2).at(0.5, 0).offset(0, max(0, min(h - 17, h * (1 - x) - 8.5))) }.size(26, h).onDrag { d in run(max(low, min(high, high - d.y / h * (high - low)))) }.onTap { p in run(max(low, min(high, high - p.y / h * (high - low)))) }.onDouble { run(0) } }
+/// A line with a name and a value: for the picture and for what comes too late.
+component value_(name, v, low, high, usual, run, shown = none) { column(gap: 6, align: .fill) { row { text(name, 13).weight(560).color(#ffffff); gap(); text(shown ?? str(round(v, to: 2)), 12.5).digits().color(#ffffffa0).press(0.93).tip("As it was").onTap { run(usual) } }; slider(v, from: low, to: high) { x in run(x) } } }

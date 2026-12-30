@@ -1,0 +1,146 @@
+app "VLC (for astraOS)"
+// A window for VLC that is at home on astraOS. It is not made by VideoLAN.
+
+on start { begin_(); gather(); hello_() }
+on open(l) { opened(l) }
+on active { if me_.tab in ["films", "songs"] and here_ == none { gather() } }
+on quit { keep(); leaving = true; app.live(none); if engine != none { engine.end() } }
+func hello_() { if me_.tab == "discs" { discs_() } }
+every 1 { if here_ != none { idle += 1 }; if me_.tab == "discs" and here_ == none and floor(now()) % 4 == 0 { discs_() }; if remark != none and now() - remark.at > 3.4 { remark = none }; if sign_ != none and now() - sign_.at > 0.9 { sign_ = none } }
+
+// The player
+func bars() { return idle < 3 or way["is"] == "rests" or wrong != "" or panel != "" or not (made?.film ?? true) }
+func small_() { little = not little; idle = 0; if little { panel = ""; let r = (made?.w ?? 0) > 0 and made.h > 0 ? made.w / made.h : 16 / 9; if made?.film == false { win.little(340, 130) } else { let w = r > 1 ? 430 : 250; win.little(w, w / r) } } else { win.little() } }
+func side_(k) { panel = panel == k ? "" : k; idle = 0; if panel == "effects" { presets_() } }
+func menuNow() { let l = made?.titles ?? []; return l[made?.title ?? 0]?.menu == true }
+
+component subsMenu() { command("None", on: (made?.sub ?? -1) == -1) { vlc_("sub", [i: -1]) }; for s in made?.subs ?? [] { let x = s; command((s.name), on: made?.sub == s.id) { vlc_("sub", [i: x.id]) } }; line(); command("Open a file…", symbol: "folder-open") { words_() }; line(); command("Later", symbol: "plus", keys: "h") { late_("sub", late.sub + 0.05) }; command("Earlier", symbol: "minus", keys: "g") { late_("sub", late.sub - 0.05) } }
+component soundsMenu() { command("Off", on: (made?.sound ?? -1) == -1) { vlc_("sound", [i: -1]) }; for s in made?.sounds ?? [] { let x = s; command((s.name), on: made?.sound == s.id) { vlc_("sound", [i: x.id]) } }; line(); submenu("Channels") { for i, n in ["Stereo", "Left and right swapped", "Only left", "Only right", "Dolby Surround"] { let k = i + 1; command(n) { vlc_("channel", [i: k]) } } }; command("Later", symbol: "plus", keys: "k") { late_("sound", late.sound + 0.05) }; command("Earlier", symbol: "minus", keys: "j") { late_("sound", late.sound - 0.05) } }
+component chaptersMenu() { let i = 1; for c in made?.chapters ?? [] { let x = c; let n = i; command((c.name ?? "") == "" ? t("Chapter {}", n) + " · " + clockText(c.at) : c.name + " · " + clockText(c.at), on: way.t >= c.at and (made.chapters[n]?.at ?? 1e9) > way.t) { seek_(x.at) }; i += 1 }
+    if (made?.titles ?? []).count > 1 { line(); let k = 0; for x in made.titles { let n = k; command((x.name ?? "") == "" ? (x.menu ? t("Menu of the disc") : t("Title {}", n + 1)) + (x.long > 0 ? " · " + clockText(x.long) : "") : x.name, on: made.title == n) { vlc_("title", [i: n]) }; k += 1 } } }
+component speedMenu() { for v in [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4] { let x = v; command(v == 1 ? t("Normal") : str(v) + "×", on: me_.speed == v) { speed_(x) } } }
+component moreMenu() { command("Take a picture", symbol: "camera", keys: "cmd+s", disabled: made?.film != true) { shot_() }; command(span == none ? "Repeat from here…" : span[1] == none ? "…to here" : "No more repeating", symbol: "repeat") { span_() }; command("One frame on", symbol: "skip-forward", keys: "e", disabled: made?.film != true) { vlc_("frame") }; line()
+    submenu("Shape of the picture") { for r in ["", "16:9", "4:3", "1:1", "16:10", "2.21:1", "2.35:1", "2.39:1", "5:4"] { let x = r; command(r == "" ? "As it is" : r, on: shape.ratio == r) { shape_("ratio", x) } } }; submenu("Cut off the edges") { for r in ["", "16:10", "16:9", "4:3", "1.85:1", "2.21:1", "2.35:1", "2.39:1", "5:3", "5:4", "1:1"] { let x = r; command(r == "" ? "Nothing" : r, on: shape.crop == r) { shape_("crop", x) } } }
+    submenu("Smooth out lines") { for r in [["", "Off"], ["blend", "Blend"], ["bob", "Bob"], ["linear", "Linear"], ["x", "X"], ["yadif", "Yadif"], ["yadif2x", "Yadif 2x"], ["ivtc", "Film"]] { let x = r[0]; command(r[1], on: shape.comb == x) { shape_("comb", x) } } }; line(); command("What is in this file", symbol: "info", keys: "i") { side_("facts"); facts_() } }
+func shape_(k, x) { shape[k] = x; shape = shape; vlc_(k, [x: x]); flash_(k == "ratio" ? "frame-corners" : k == "crop" ? "crop" : "rows", x == "" ? t(k == "comb" ? "Off" : "As it is") : x) }
+func turn_(k) { let l = k == "ratio" ? ["", "16:9", "4:3", "1:1", "16:10", "2.35:1"] : ["", "16:10", "16:9", "1.85:1", "2.35:1", "4:3"]; let i = l.findIndex({ it == shape[k] }) ?? 0; shape_(k, l[(i + 1) % l.count]) }
+func track_(k) { let l = (k == "sub" ? made?.subs : made?.sounds) ?? []; if l.empty { return }; let now_ = k == "sub" ? made.sub : made.sound; let i = l.findIndex({ it.id == now_ }); let n = i == none ? l.first : i + 1 < l.count ? l[i + 1] : k == "sub" ? none : l.first; vlc_(k, [i: n?.id ?? -1]); flash_(k == "sub" ? "subtitles" : "translate", n?.name ?? t("None")) }
+
+component controls(w) { let wide = w > 760; let mid = w > 560; let playing = way["is"] != "rests"; column(gap: 7, align: .fill) {
+    row(gap: 12) { text(clockText(floor(pulled != none ? pulled * way.of : way.t)), 12.5).weight(620).digits().color(#ffffff).width(56); time_(w - 200); text("−" + clockText(floor(max(0, way.of - way.t))), 12.5).weight(560).digits().color(#ffffffb0).width(60) }
+    stack {
+        row(gap: 4) { key_(muted ? "speaker-x.fill" : me_.loud > 100 ? "speaker-high.fill" : me_.loud > 0 ? "speaker-low.fill" : "speaker-none.fill", "Sound", { mute_() }, 36); if mid { loudLine(wide ? 110 : 70) } }.at(0, 0.5)
+        row(gap: 7) { if wide { key_("shuffle", "In no order", { me_.mixed = not me_.mixed; if me_.mixed { let x = here_; let q = queue.filter({ it.id != x?.id }).shuffled(); if x != none { q.insert(0, x) }; queue = q } }, 36, me_.mixed) }; key_("skip-back.fill", "Back", { prev_() }, 40)
+            stack { symbol(playing ? "pause.fill" : "play.fill", 25).color(#ffffff).id(playing ? "a" : "b").enter(.pop) }.size(56, 56).round(28).background(gradient(#ffab2e, DEEP)).shadow(22, 7).press(0.82).spring("bouncy").tip(playing ? "Pause" : "Play").onTap { toggle_() }
+            key_("skip-forward.fill", "Next", { next_() }, 40); if wide { key_(me_.again == "one" ? "repeat-once" : "repeat", me_.again == "one" ? "Repeat this one" : "Repeat", { me_.again = me_.again == "no" ? "all" : me_.again == "all" ? "one" : "no" }, 36, me_.again != "no") } }.at(0.5, 0.5)
+        row(gap: 1) { if mid and not (made?.subs ?? []).empty or made?.film == true and mid { key_("subtitles", "Subtitles", { none }, 36, (made?.sub ?? -1) != -1).menu { subsMenu() } }; if mid and (made?.sounds ?? []).count > 1 { key_("translate", "Sound tracks", { none }, 36).menu { soundsMenu() } }; if wide and ((made?.chapters ?? []).count > 1 or (made?.titles ?? []).count > 1) { key_("list-numbers", "Chapters", { none }, 36).menu { chaptersMenu() } }; if wide { key_("gauge", "Speed", { none }, 36, me_.speed != 1).menu { speedMenu() } }
+            key_("sliders-horizontal", "Effects", { side_("effects") }, 36, panel == "effects"); if wide { key_("picture-in-picture", "Small window", { small_() }, 36) }; key_("queue", "What comes next", { side_("queue") }, 36, panel == "queue"); key_("dots-three.bold", "More", { none }, 36).menu { moreMenu() }; key_("corners-out", "Full Screen", { win.full() }, 36) }.at(1, 0.5)
+    }.height(58).fillWidth()
+}.padding(20, 13).round(28).background(#161618d4).border(#ffffff1f, 1).shadow(34, 14) }
+
+/// Music, or a stream without a picture: its cover, or the cone that hops along.
+component coverPage() { let a = made?.about; let z = min(win.width * 0.4, win.height - 330, 380); let art = a?.art ?? ""; stack {
+    stack { gap() }.fill().background(gradient(#3a2208, #0b0b0c, kind: "slant")); if art != "" { photo(art).fill().opacity(0.16) }
+    column(gap: 20, align: .center) { if art != "" { photo(art).size(z, z).round(26).clip().shadow(50, 22).scale(way["is"] == "plays" ? 1 : 0.92).spring("bouncy").id(art).enter(.pop) } else { cone_(z * 0.86, way["is"] == "plays") }
+        column(gap: 6, align: .center) { text((titleOf()), 26).weight(780).color(#ffffff).lines(1).center(); let l = [a?.artist ?? "", a?.album ?? ""].filter({ it != "" }).join(" · "); if l != "" { text((l), 15).color(#ffffffb0).lines(1) }; if (a?.now ?? "") != "" { text((a.now), 14).weight(560).color(ORANGE).lines(1) } }.maxWidth(win.width - 80) }.offset(0, -36)
+}.fill() }
+
+let BANDS = ["60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k"]
+state presets = none
+func presets_() { if presets == none { spawn { let r = try vlc("presets"); if r != none { presets = r["is"] } } } }
+func band_(i, v) { let e = me_.equal; e.on = true; e.name = ""; e.bands[i] = round(v, to: 1); me_.equal = e; equal_() }
+state room = "sound"
+component sidePanel(h) { let e = me_.equal; let l = me_.look; column(gap: 12, align: .fill) {
+    row { text(panel == "queue" ? t("What comes next") : panel == "facts" ? t("What is in this file") : t("Effects"), 16).weight(720).color(#ffffff); gap(); key_("x", "Close", { panel = "" }, 30) }
+    if panel == "queue" { row(gap: 7) { quiet_("Add", "plus", { let k = FILMS.copy(); k.addAll(SONGS); let f = files.pick(kinds: k, many: true, from: files.folder("Videos")); if f != none { add_(kind(f) == "list" ? f : [f]) } }); quiet_("Keep as a list", "floppy-disk", { keepList() }); if queue.count > 1 { quiet_("Clear", "trash", { queue = queue.filter({ it.id == here_?.id }) }) } }
+        scroll(to: here_?.id) { column(gap: 2, align: .fill) { for i, q in queue { let x = q; let on = q.id == here_?.id; let n = i; row(gap: 11) { if on { waves_() } else { face_(q.path, 38, 38, 9) }; column(gap: 2, align: .start) { text((q.name), 13.5).weight(600).color(on ? ORANGE : #ffffff).lines(1); if (known[q.path]?.len ?? 0) > 0 { text(clockText(known[q.path].len), 12).digits().color(#ffffff90) } }.fillWidth(); if over == "q" + q.id { if n > 0 { key_("arrow-up", "Higher", { queue.swap(n, n - 1); queue = queue }, 28) }; key_("x", "Take out", { queue = queue.filter({ it.id != x.id }); if on { if queue.empty { shut() } else { start_(queue[min(n, queue.count - 1)]) } } }, 28) } }.padding(9, 6).round(13).background(on ? #ff880026 : .clear).hover(#ffffff14).press(0.98).id(q.id).onHover { h_ in if h_ { over = "q" + x.id } else if over == "q" + x.id { over = "" } }.onTap { start_(x) }.enter(.up).exit(.fade) } } }.fill()
+    } else if panel == "facts" { scroll { column(gap: 14, align: .fill) { if facts == none { ring(none, 26) } else { let i = 1; for p in facts { column(gap: 5, align: .fill) { row(gap: 8) { symbol(p.kind == "picture" ? "film-strip" : p.kind == "sound" ? "waveform" : "subtitles", 16).color(ORANGE); text(t(p.kind == "picture" ? "Picture" : p.kind == "sound" ? "Sound" : "Subtitles"), 14).weight(680).color(#ffffff) }; for f in rows_(p) { row(gap: 10, align: .start) { text(f[0], 12.5).color(#ffffff90).width(96); text((f[1]), 12.5).color(#ffffff).lines(3).fillWidth() } } }.padding(14, 12).round(16).background(#ffffff10); i += 1 } }; if here_ != none { text((here_.path), 11.5).color(#ffffff80).mono().leading(1.35) } } }.fill()
+    } else { row(gap: 6) { for r in [["sound", "Equalizer"], ["picture", "Picture"], ["time", "In step"]] { let k = r[0]; text(r[1], 13).weight(620).color(#ffffff).padding(12, 7).round(15).background(room == k ? ORANGE : #ffffff1c).press(0.92).spring("bouncy").onTap { room = k } } }
+        scroll { if room == "sound" { column(gap: 14, align: .fill) { row { text("Equalizer", 14).weight(600).color(#ffffff); gap(); toggle(e.on) { v in e.on = v; me_.equal = e; equal_() } }
+                row(gap: 8) { row(gap: 8) { text(e.name == "" ? t("Your own") : (e.name), 13).weight(560).color(#ffffff).lines(1); symbol("caret-down", 12).color(#ffffff) }.padding(13, 8).round(16).background(#ffffff1c).press(0.95).menu { for p in presets ?? [] { let x = p; command((p.name), on: e.name == p.name) { me_.equal = [on: true, pre: x.pre, bands: x.bands.copy(), name: x.name]; equal_() } } }; gap() }
+                row(gap: 0) { column(gap: 7, align: .center) { upright(e.pre, -20, 20, 170, { v in e.on = true; e.pre = round(v, to: 1); me_.equal = e; equal_() }); text("All", 10.5).color(#ffffffa0) }; stack { gap() }.size(1, 150).background(#ffffff26); for i, b in BANDS { let n = i; column(gap: 7, align: .center) { upright(e.bands[i], -20, 20, 170, { v in band_(n, v) }); text((b), 10.5).digits().color(#ffffffa0) } } }.spread("between").opacity(e.on ? 1 : 0.5) }
+            } else if room == "picture" { column(gap: 15, align: .fill) { row { text("Change the picture", 14).weight(600).color(#ffffff); gap(); toggle(l.on) { v in l.on = v; me_.look = l; look_() } }
+                for x in [["brightness", "Brightness", 0, 2, 1], ["contrast", "Contrast", 0, 2, 1], ["saturation", "Colours", 0, 3, 1], ["gamma", "Gamma", 0.2, 3, 1], ["hue", "Hue", -180, 180, 0]] { let k = x[0]; value_(x[1], l[k], x[2], x[3], x[4], { v in l.on = true; l[k] = round(v, to: 2); me_.look = l; look_() }, k == "hue" ? str(round(l.hue)) + "°" : str(round(l[k] * 100)) + " %") } }
+            } else { column(gap: 18, align: .fill) { value_("Subtitles", late.sub, -10, 10, 0, { v in late.sub = round(v, to: 2); late = late; vlc_("late", [sub: late.sub]) }, (late.sub > 0 ? "+" : "") + str(late.sub) + " s"); value_("Sound", late.sound, -5, 5, 0, { v in late.sound = round(v, to: 2); late = late; vlc_("late", [sound: late.sound]) }, (late.sound > 0 ? "+" : "") + str(late.sound) + " s"); value_("Speed", me_.speed, 0.25, 4, 1, { v in speed_(abs(v - 1) < 0.06 ? 1 : v) }, str(me_.speed) + "×"); text("More than nothing means later. A press on the number puts it back.", 12.5).color(#ffffff90).leading(1.35) } } }.fill() }
+}.padding(18, 15).width(min(380, win.width - 60)).height(h).round(28).background(#161618d4).border(#ffffff1f, 1).shadow(34, 14) }
+component quiet_(name, sym, run) { row(gap: 6) { symbol(sym, 14).color(#ffffff); text(name, 12.5).weight(600).color(#ffffff).lines(1) }.padding(11, 7).round(15).background(#ffffff1c).press(0.92).onTap { run() } }
+component waves_() { let k = floor(now() * 2); row(gap: 3) { for i in 0..3 { stack { gap() }.size(4, way["is"] == "plays" ? 8 + (k * 7 + i * 11) % 17 : 6).round(2).background(ORANGE).spring("bouncy") } }.center().size(38, 38) }
+state facts = none
+func facts_() { facts = none; spawn { facts = (try vlc("inside"))?.parts ?? [] } }
+func rows_(p) { let o = [[t("Codec"), p.codec]]; if (p.w ?? 0) > 0 { o.add([t("Size"), str(p.w) + " × " + str(p.h)]) }; if (p.frames ?? 0) > 0 { o.add([t("Frames"), str(p.frames) + " /s"]) }; if (p.channels ?? 0) > 0 { o.add([t("Channels"), str(p.channels)]) }; if (p.hertz ?? 0) > 0 { o.add([t("Samples"), str(p.hertz) + " Hz"]) }; if (p.rate ?? 0) > 0 { o.add([t("Bit rate"), str(round(p.rate / 1000)) + " kb/s"]) }; if (p.lang ?? "") != "" { o.add([t("Language"), p.lang]) }; if (p.about ?? "") != "" { o.add([t("Name"), p.about]) }; return o }
+func keepList() { let f = files.save(t("Playlist") + ".m3u8"); if f == none { return }; let o = "#EXTM3U\n"; for q in queue { o += "#EXTINF:" + str(round(known[q.path]?.len ?? -1)) + "," + q.name + "\n" + q.path + "\n" }; try { files.write(f, o); hint_(t("Kept as “{}”", f.name), "floppy-disk") } catch e { hint_(str(e), "warning.fill", true) } }
+
+component playerPage() { let on = bars(); let w = win.width; let film = made?.film ?? false; stack {
+    stack { gap() }.fill().background(#000000); if made != none and not film { coverPage() } else { image("live:vlc").fit().fill() }
+    if wrong != "" { column(gap: 12, align: .center) { cone_(110); text((wrong), 17).weight(680).color(#ffffff).center(); text((here_.name), 13).color(#ffffff90).lines(1) }.maxWidth(w - 80) } else if way["is"] in ["opens", "waits"] { ring(none, 46).enter(.fade) }
+    stack { gap() }.fill().background(#ffffff).opacity(now() - white < 0.12 ? 0.8 : 0)
+    if sign_ != none and not little { row(gap: 11) { symbol(sign_.sym, 26).color(#ffffff); if sign_.text != "" { text((sign_.text), 19).weight(720).digits().color(#ffffff).lines(1) } }.padding(20, 13).round(26).background(#000000a0).at(0.5, 0.2).id(sign_.id).enter(.pop).exit(.fade) }
+    stack { gap() }.fill().background(#00000001).onTap { idle = 0 }.onDouble { if little { small_() } else { win.full() } }.onWheel { d in loud_(me_.loud - (d.dy > 0 ? 5 : -5)); flash_("speaker-high.fill", str(me_.loud) + " %") }.context { command(way["is"] == "rests" ? "Play" : "Pause", symbol: "play-pause") { toggle_() }; command("Stop", symbol: "stop") { shut() }; line(); submenu("Subtitles") { subsMenu() }; submenu("Sound tracks") { soundsMenu() }; submenu("Speed") { speedMenu() }; moreMenu() }
+    if little { tinyBars(idle < 2 or way["is"] == "rests") } else {
+        row(gap: 10) { gap(74); stack { symbol("caret-left.bold", 18).color(#ffffff) }.size(36, 36).round(18).background(#161618d4).border(#ffffff1f, 1).press(0.84).tip("Stop, and back").onTap { shut() }; if film { text((titleOf()), 14.5).weight(660).color(#ffffff).lines(1).padding(15, 8).round(18).background(#161618d4).border(#ffffff1f, 1).maxWidth(w - 260) }; gap() }.height(58).fillWidth().titlebar().at(0, 0).opacity(on ? 1 : 0).offset(0, on ? 0 : -30).spring("bouncy")
+        stack { controls(min(w - 32, 1060)).width(min(w - 32, 1060)) }.at(0.5, 1).offset(0, on ? -18 : 60).opacity(on ? 1 : 0).spring("bouncy")
+        if panel != "" { sidePanel(max(200, win.height - 210)).at(1, 0).offset(-16, 62).enter(.right).exit(.fade) } }
+}.fill().onMove { idle = 0 } }
+component tinyBars(on) { stack { stack { gap() }.fill().background(#00000059); row(gap: 14) { key_("clock-counter-clockwise", "10 seconds back", { skip_(-10) }, 38); stack { symbol(way["is"] != "rests" ? "pause.fill" : "play.fill", 24).color(#ffffff) }.size(52, 52).round(26).background(gradient(#ffab2e, DEEP)).press(0.84).onTap { toggle_() }; key_("corners-out", "Large window", { small_() }, 38) }; stack { stack { gap() }.fill().background(#ffffff44); stack { gap() }.size(max(3, win.width * (way.of > 0 ? way.t / way.of : 0)), 4).background(ORANGE).at(0, 0.5) }.size(win.width, 4).at(0, 1) }.fill().opacity(on ? 1 : 0) }
+
+let WHAT = [
+    ["Not affiliated", "This is not an official app. VideoLAN neither made, approves nor supports it. “VLC”, “VideoLAN” and the cone are trademarks of VideoLAN and only say with what this app plays."],
+    ["What is VLC in it", "libVLC 3, the player inside VLC, with its plugins, as Debian builds it. Windows, lists and everything one sees are made for astraOS."],
+    ["What stays with the original", "Converting and streaming to others, skins, extensions, capturing from cameras, and playing to a television. For that there is the VLC by VideoLAN, in the Market among the apps for Linux."],
+    ["Protected discs", "The app does not open discs with a copy protection: the parts for that are not in it."],
+    ["Your things", "Where you stopped, your lists and folders are kept on this computer only. The app asks nothing of the internet by itself."],
+    ["Free software", "The app is under the GNU GPL 3 or later, libVLC under the GNU LGPL 2.1, some of its plugins under the GNU GPL 2 or later. The icon belongs to VideoLAN."]]
+component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }
+component infoBody() { column(gap: 14, align: .fill) {
+    row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("VLC (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "VideoLAN")) } }
+    column(gap: 13, align: .start) { for f in WHAT { fact(t(f[0]), t(f[1])) } }.padding(18, 16).round(14).background(.field).fillWidth()
+    for l in [["Source of this app", "https://github.com/tsryzenstech/vlc-for-astraos"], ["VideoLAN", "https://www.videolan.org"], ["Source of libVLC", "https://code.videolan.org/videolan/vlc"], ["Give something to VideoLAN", "https://www.videolan.org/contribute.html"]] { row(gap: 9) { symbol("arrow-square-out", 16).color(.text2); text(l[0], 13) }.padding(10, 7).round(8).hover().press(0.97).onTap { app.open(l[1]) } }
+} }
+window info "App Info", width: 500, height: 660, minWidth: 380 { scroll { infoBody().padding(22).padding(top: 48) }.fill() }
+
+let TONGUES = [[id: "", name: "As in the file"], [id: "it,ita", name: "Italiano"], [id: "en,eng", name: "English"], [id: "de,deu,ger", name: "Deutsch"], [id: "es,spa", name: "Español"], [id: "fr,fra,fre", name: "Français"], [id: "pt,por", name: "Português"], [id: "ja,jpn", name: "日本語"], [id: "ru,rus", name: "Русский"]]
+component settingsSheet() { sheet(close: { form = "" }, width: 540) { row { heading("Settings"); gap(); iconButton("x", tip: "Close") { form = "" } }; scroll { column(gap: 16, align: .fill) {
+    group("Playing") { setting("Go on where I stopped", sub: "Films and long pieces of music, from 15 seconds on.", symbol: "clock-counter-clockwise") { toggle($me_.near) }; setting("Let the graphics card decode", sub: "Saves the battery. Switch it off when a picture shows faults.", symbol: "cpu") { toggle($me_.card) } }
+    group("Language") { setting("Sound", symbol: "translate") { picker(TONGUES, $me_.tongue) }; setting("Subtitles", symbol: "subtitles") { let l = TONGUES.copy(); l.insert(1, [id: "none", name: "None"]); picker(l, $me_.sub) }; setting("Size of the subtitles", sub: "What plays begins anew where it is.", symbol: "text-aa") { segment(["S", "M", "L", "XL"], me_.words < 90 ? 0 : me_.words < 120 ? 1 : me_.words < 160 ? 2 : 3) { v in me_.words = [75, 100, 140, 180][v]; anew_() } } }
+    group("On this computer") { setting("What was played and where it stopped", symbol: "eye-slash") { button("Forget") { past = []; seen = [:]; streams = []; hint_("Forgotten", "check") } } }
+    row(gap: 9) { symbol("info", 16).color(.text2); text("App Info", 13).weight(600) }.padding(10, 7).round(8).hover().press(0.97).onTap { form = ""; open("info") }
+} }.height(430) } }
+component netSheet() { sheet(close: { form = "" }, width: 520) { row { heading("Open an address"); gap(); iconButton("x", tip: "Close") { form = "" } }; addressField(); small("Films, music and streams of the web, and files on other computers.") } }
+
+window main "VLC (for astraOS)", width: 1100, height: 720, minWidth: 560, minHeight: 380 { let w = win.width
+    stack {
+        if here_ != none { playerPage().dark() } else { column(gap: 0, align: .fill) { top_(); if broken != "" { nothing("warning-circle", "This did not work", t(broken)) } else { let k = me_.tab; stack { if k == "films" { filmsPage(w) } else if k == "songs" { songsPage(w) } else if k == "net" { netPage(w) } else if k == "discs" { discsPage(w) } else { homePage(w) } }.fill().id(k).enter(.up).exit(.fade) } }.fill() }
+        if form == "settings" { settingsSheet() } else if form == "net" { netSheet() }
+        if remark != none and not little { toast().at(0.5, here_ == none ? 1 : 0).offset(0, here_ == none ? -26 : 70).enter(.pop).exit(.fade) }
+    }.fill().onDrop { s in let l = s.lines().filter({ it.starts("/") or it.has("://") }).map({ it.starts("file://") ? it.after("file://").unurl() : it }); if not l.empty { opened(l) } }
+        .key("space") { toggle_() }.key("escape") { if form != "" { form = "" } else if panel != "" { panel = "" } else if here_ != none { win.full(false) } }.key("f") { if here_ != none { win.full() } }
+        .key("left") { if menuNow() { vlc_("go", [way: "left"]) } else { skip_(-10) } }.key("right") { if menuNow() { vlc_("go", [way: "right"]) } else { skip_(10) } }.key("up") { if menuNow() { vlc_("go", [way: "up"]) } else if here_ != none { loud_(me_.loud + 5); flash_("speaker-high.fill", str(me_.loud) + " %") } }.key("down") { if menuNow() { vlc_("go", [way: "down"]) } else if here_ != none { loud_(me_.loud - 5); flash_("speaker-low.fill", str(me_.loud) + " %") } }.key("enter") { if menuNow() { vlc_("go", [way: "ok"]) } }
+        .key("m") { if here_ != none { mute_() } }.key("n") { if here_ != none { next_() } }.key("p") { if here_ != none { prev_() } }.key("s") { if here_ != none { shut() } }.key("cmd+s") { if made?.film == true { shot_() } }.key("e") { if made?.film == true { vlc_("frame"); way = [is: "rests", t: way.t, of: way.of] } }.key("a") { if made?.film == true { turn_("ratio") } }.key("c") { if made?.film == true { turn_("crop") } }.key("v") { track_("sub") }.key("b") { track_("sound") }
+        .key("g") { if here_ != none { late_("sub", late.sub - 0.05) } }.key("h") { if here_ != none { late_("sub", late.sub + 0.05) } }.key("j") { if here_ != none { late_("sound", late.sound - 0.05) } }.key("k") { if here_ != none { late_("sound", late.sound + 0.05) } }.key("[") { if here_ != none { speed_(me_.speed - 0.1) } }.key("]") { if here_ != none { speed_(me_.speed + 0.1) } }.key("=") { if here_ != none { speed_(1) } }.key("l") { if here_ != none { side_("queue") } }.key("i") { if here_ != none { side_("facts"); facts_() } }
+}
+menu "File" {
+    command("Open files…", symbol: "folder-open", keys: "cmd+o") { pickFile() }
+    command("Open a folder…", symbol: "folder", keys: "cmd+shift+o") { pickFolder() }
+    command("Open an address…", symbol: "link", keys: "cmd+n") { form = "net" }
+    line(); command("Keep as a list…", symbol: "floppy-disk", disabled: queue.empty) { keepList() }
+}
+menu "Playback" { let on = here_ != none
+    command("Play or Pause", symbol: "play", keys: "cmd+p", disabled: not on) { toggle_() }
+    command("Stop", symbol: "stop", keys: "cmd+.", disabled: not on) { shut() }
+    line()
+    command("10 seconds back", symbol: "clock-counter-clockwise", keys: "cmd+left", disabled: not on) { skip_(-10) }
+    command("10 seconds on", symbol: "clock-clockwise", keys: "cmd+right", disabled: not on) { skip_(10) }
+    command("One minute back", keys: "cmd+shift+left", disabled: not on) { skip_(-60) }
+    command("One minute on", keys: "cmd+shift+right", disabled: not on) { skip_(60) }
+    line()
+    command("Louder", symbol: "speaker-high", keys: "cmd+up") { loud_(me_.loud + 10) }
+    command("Quieter", symbol: "speaker-low", keys: "cmd+down") { loud_(me_.loud - 10) }
+}
+menu "View" { let on = here_ != none
+    command(little ? "Large window" : "Small window", symbol: "picture-in-picture", keys: "cmd+shift+f", disabled: not on) { small_() }
+    command("Full Screen", symbol: "corners-out", keys: "cmd+ctrl+f") { win.full() }
+    line()
+    command("What comes next", symbol: "queue", keys: "cmd+l", disabled: not on, on: panel == "queue") { side_("queue") }
+    command("Effects", symbol: "sliders-horizontal", keys: "cmd+e", disabled: not on, on: panel == "effects") { side_("effects") }
+    line(); command("Settings…", symbol: "gear-six", keys: "cmd+,") { form = "settings" }; command("App Info", symbol: "info") { open("info") }
+}
