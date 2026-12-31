@@ -24,6 +24,14 @@ Lyra with **Bubble Motion**, over libVLC 3.
 - Converting, streaming to others, skins, extensions, cameras and playing to a television stay with the VLC by
   VideoLAN.
 
+## On phones
+
+The phone version (`app/phone`, for astraOS Mobile) is the same app with pages laid out for a phone: films with gestures
+(sideways through the film, up and down for how loud it is, two touches to jump), on its side and full screen, music with
+its queue, streams, equalizer, sound tracks, subtitles, chapters, a timer to fall asleep. There libVLC is VideoLAN's own
+library for Android (`org.videolan.android:libvlc-all`, LGPL 2.1 or later) and is part of the player that astraOS puts
+apps in (`mobile/android/player/src/vlc` in the repository of astraOS).
+
 ## What it is made with
 
 - **[libVLC](https://www.videolan.org/vlc/libvlc.html)** 3.0.24 with its plugins and libraries, as Debian 13 builds

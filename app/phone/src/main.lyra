@@ -1,0 +1,120 @@
+app "VLC (for astraOS)"
+// VLC laid out for a phone. It is not made by VideoLAN.
+
+state large = true        // the film has the whole phone; if not, it goes on above the foot
+state side = false        // it lies on its side
+state touch_ = none       // what a finger does on the film: "seek", "loud"
+var told_ = ""
+
+on start { begin_(); gather() }
+on open(l) { opened(l); large = true }
+on active { if here_ == none { gather() }; told_ = ""; screen_() }
+on reopen { if here_ != none { large = true; screen_() } }
+on quit { keep(); leaving = true; app.live(none); vlc_("stop") }
+every 1 { if here_ != none { idle += 1 }; if here_ == none and side { side = false }; screen_(); if remark != none and now() - remark.at > 3.4 { remark = none }; if sign_ != none and now() - sign_.at > 0.9 { sign_ = none } }
+
+func bars() { return idle < 4 or way["is"] == "rests" or wrong != "" or not (made?.film ?? true) }
+func big__() { return here_ != none and large }
+/// A film has the screen for itself: without the bars as soon as nothing else is seen, on its side if one likes.
+func screen_() { let on = big__(); let bare = on and not bars() and panel == ""; let s = str(on and side) + str(bare); if s != told_ { told_ = s; try board.ask("screen", [side: on and side ? "wide" : "", bare: bare]) } }
+func small_() { large = false; panel = ""; screen_() }
+func side_(k) { panel = panel == k ? "" : k; idle = 0; if panel == "effects" { presets_() }; if panel == "facts" { facts_() } }
+
+component round__(sym, run, z = 44, s = 22, on = false) { stack { symbol(sym, s).color(on ? ORANGE : #ffffff) }.size(z, z).press(0.82).onTap { idle = 0; run() } }
+component more_() { command("What comes next", symbol: "queue") { side_("queue") }; command("Effects", symbol: "sliders-horizontal") { side_("effects") }; command("What is in this file", symbol: "info") { side_("facts") }
+    if made?.film == true { command("Take a picture", symbol: "camera") { shot_() } }; command(span == none ? "Repeat from here…" : span[1] == none ? "…to here" : "No more repeating", symbol: "repeat") { span_() }
+    if made?.film == true { submenu("Shape of the picture") { for r in ["", "16:9", "4:3", "1:1", "2.35:1"] { let x = r; command(r == "" ? "As it is" : r, on: shape.ratio == r) { shape_("ratio", x) } } } }
+    submenu("Fall asleep") { for m in [0, 15, 30, 45, 60, 90] { let x = m; command(m == 0 ? "No" : t("In {} minutes", m), on: m == 0 and nap == 0) { nap = x == 0 ? 0 : now() + x * 60; if x > 0 { hint_(t("It stops in {} minutes", x), "moon.fill") } } } } }
+state nap = 0
+every 5 { if nap > 0 and now() > nap { nap = 0; if way["is"] == "plays" { toggle_() } } }
+
+/// The line below the film: with the chapters as gaps, and as wide as there is room.
+component low_line(w) { column(gap: 8, align: .fill) { time_(w); row { text(clockText(floor(pulled != none ? pulled * way.of : way.t)), 12.5).weight(620).digits().color(#ffffff); gap(); text("−" + clockText(floor(max(0, way.of - way.t))), 12.5).weight(560).digits().color(#ffffffb0) } } }
+component play_knob(z) { let playing = way["is"] != "rests"; stack { symbol(playing ? "pause.fill" : "play.fill", z * 0.42).color(#ffffff).id(playing ? "a" : "b").enter(.pop) }.size(z, z).round(z / 2).background(gradient(#ffab2e, DEEP)).shadow(26, 9).press(0.84).spring("bouncy").onTap { toggle_() } }
+
+/// A finger on a film: sideways through it, up and down on the right how loud it is; two touches jump.
+component finger_(w, h) { stack { gap() }.fill().background(#00000001).onTap { idle = bars() ? 9 : 0; screen_() }.press(1)
+    .onDouble { p in skip_(p.x < w / 2 ? -10 : 10) }
+    .onDrag { p in let k = touch_; if p.end { if k?.what == "seek" { seek_(k.to) }; touch_ = none } else {
+        if k == none and (abs(p.dx) > 14 or abs(p.dy) > 14) { touch_ = abs(p.dx) > abs(p.dy) ? [what: "seek", from: way.t, to: way.t] : p.x > w * 0.5 ? [what: "loud", from: me_.loud, to: me_.loud] : [what: "away", from: 0, to: 0] }
+        else if k?.what == "seek" { touch_ = [what: "seek", from: k.from, to: max(0, min(way.of, k.from + p.dx / w * min(way.of, 240)))] }
+        else if k?.what == "loud" { let x = max(0, min(200, k.from - p.dy / h * 220)); touch_ = [what: "loud", from: k.from, to: x]; if abs(x - me_.loud) > 1 { loud_(x) } }
+        else if k?.what == "away" and p.dy > 130 { touch_ = none; small_() } } } }
+
+component filmPage(w, h) { let on = bars(); let flat = w > h; stack {
+    stack { gap() }.fill().background(#000000); image("live:vlc").fit().fill()
+    if wrong != "" { column(gap: 12, align: .center) { cone_(104); text((wrong), 17).weight(680).color(#ffffff).center(); text((here_.name), 13).color(#ffffff90).lines(1) }.maxWidth(w - 60) } else if way["is"] in ["opens", "waits"] { ring(none, 46).enter(.fade) }
+    stack { gap() }.fill().background(#ffffff).opacity(now() - white < 0.12 ? 0.8 : 0)
+    finger_(w, h)
+    if touch_ != none and touch_.what != "away" { row(gap: 11) { symbol(touch_.what == "loud" ? "speaker-high.fill" : touch_.to > touch_.from ? "fast-forward.fill" : "rewind.fill", 24).color(#ffffff); text(touch_.what == "loud" ? str(round(touch_.to)) + " %" : clockText(floor(touch_.to)), 20).weight(740).digits().color(#ffffff) }.padding(20, 13).round(26).background(#000000a0).at(0.5, 0.2).enter(.pop).exit(.fade) }
+    else if sign_ != none { row(gap: 11) { symbol(sign_.sym, 24).color(#ffffff); if sign_.text != "" { text((sign_.text), 18).weight(720).digits().color(#ffffff).lines(1) } }.padding(20, 13).round(26).background(#000000a0).at(0.5, 0.2).id(sign_.id).enter(.pop).exit(.fade) }
+    if on and wrong == "" { stack { stack { gap() }.fill().background(gradient(#000000b0, #00000000)).height(130).at(0, 0); stack { gap() }.fill().background(gradient(#00000000, #000000c8)).height(190).at(0, 1) }.fill().enter(.fade).exit(.fade) }
+    if on { column(gap: 0, align: .fill) {
+        row(gap: 2) { round__("caret-down.bold", { small_() }); text((titleOf()), 16).weight(660).color(#ffffff).lines(1).fillWidth(); round__("subtitles", { none }, 42, 21, (made?.sub ?? -1) != -1).menu { subsMenu() }; if (made?.sounds ?? []).count > 1 { round__("translate", { none }, 42, 21).menu { soundsMenu() } }; if (made?.chapters ?? []).count > 1 { round__("list-numbers", { none }, 42, 21).menu { chaptersMenu() } }; round__("dots-three.bold", { none }, 42).menu { more_() } }.padding(left: 8 + (flat ? 30 : 0), right: 8 + (flat ? 30 : 0), top: flat ? 10 : app.top + 2)
+        gap(); if wrong == "" { row(gap: 0) { gap(); round__("skip-back.fill", { prev_() }, 60, 25); gap(); round__("clock-counter-clockwise", { skip_(-10) }, 60, 29); gap(); play_knob(74); gap(); round__("clock-clockwise", { skip_(10) }, 60, 29); gap(); round__("skip-forward.fill", { next_() }, 60, 25); gap() }.maxWidth(520) }; gap()
+        let e = flat ? 44 : 20; column(gap: 6, align: .fill) { row(gap: 4) { round__("gauge", { none }, 40, 21, me_.speed != 1).menu { speedMenu() }; if me_.speed != 1 { text(str(me_.speed) + "×", 13).weight(650).color(#ffffff) }; gap(); round__("queue", { side_("queue") }, 40, 21); round__(side ? "corners-in" : "corners-out", { side = not side; screen_() }, 40, 21) }.offset(0, 4); low_line(w - e * 2) }.padding(left: e, right: e, bottom: flat ? 16 : app.bottom + 14)
+    }.fill().enter(.fade).exit(.fade) }
+}.fill() }
+
+/// Music: its cover, or the cone that hops along.
+component songPage(w, h) { let a = made?.about; let z = min(w - 76, h * 0.42); let art = (a?.art ?? "") != "" ? a.art : known[here_.path]?.still ?? ""; stack {
+    stack { gap() }.fill().background(gradient(#4a2a08, #0b0b0c, kind: "slant")); if art != "" { photo(art).fill().opacity(0.2) }
+    column(gap: 0, align: .fill) {
+        row(gap: 4) { round__("caret-down.bold", { small_() }); gap(); text("Now playing", 13.5).weight(640).color(#ffffffc0); gap(); round__("dots-three.bold", { none }, 44).menu { more_() } }.padding(left: 8, right: 8, top: app.top + 2)
+        gap(); stack { if art != "" { photo(art).size(z, z).round(30).clip().shadow(50, 22).scale(way["is"] == "plays" ? 1 : 0.86).spring("bouncy").id(art).enter(.pop) } else { cone_(z * 0.84, way["is"] == "plays") } }.size(z, z).at(0.5, 0.5); gap()
+        column(gap: 16, align: .fill) {
+            column(gap: 3, align: .start) { text((titleOf()), 23).weight(780).color(#ffffff).lines(1); let l = [a?.artist ?? "", a?.album ?? ""].filter({ it != "" }).join(" · "); text(l == "" ? ((a?.now ?? "") == "" ? " " : (a.now)) : (l), 15.5).color(#ffffffb0).lines(1) }
+            if way.of > 0 { low_line(w - 52) } else { row(gap: 8) { symbol("broadcast", 17).color(ORANGE); text("Live", 13.5).weight(650).color(#ffffff) } }
+            row(gap: 0) { round__("shuffle", { me_.mixed = not me_.mixed; if me_.mixed { let x = here_; let q = queue.filter({ it.id != x?.id }).shuffled(); if x != none { q.insert(0, x) }; queue = q } }, 48, 22, me_.mixed); gap(); round__("skip-back.fill", { prev_() }, 58, 29); gap(); play_knob(76); gap(); round__("skip-forward.fill", { next_() }, 58, 29); gap(); round__(me_.again == "one" ? "repeat-once" : "repeat", { me_.again = me_.again == "no" ? "all" : me_.again == "all" ? "one" : "no" }, 48, 22, me_.again != "no") }
+            row(gap: 0) { round__("gauge", { none }, 46, 21, me_.speed != 1).menu { speedMenu() }; gap(); round__("sliders-horizontal", { side_("effects") }, 46, 21, me_.equal.on); gap(); round__("queue", { side_("queue") }, 46, 21) }
+        }.padding(left: 26, right: 26, bottom: app.bottom + 16)
+    }.fill()
+}.fill().onDrag { p in if p.end == true and p.dy > 110 and abs(p.dy) > abs(p.dx) { small_() } } }
+
+component quiet_(name, sym, run) { row(gap: 6) { symbol(sym, 15).color(#ffffff); text(name, 13).weight(600).color(#ffffff).lines(1) }.padding(13, 9).round(18).background(#ffffff1c).press(0.92).onTap { run() } }
+component leaf_(w, h) { let e = me_.equal; let flat = w > h; let wide = flat ? min(420, w * 0.5) : w; stack { stack { gap() }.fill().background(#00000070).onTap { panel = ""; idle = 0; screen_() }.press(1).enter(.fade).exit(.fade)
+    column(gap: 14, align: .fill) { if not flat { row { gap(); stack { gap() }.size(38, 5).round(3).background(#ffffff50); gap() } }
+        row { text(panel == "queue" ? t("What comes next") : panel == "facts" ? t("What is in this file") : t("Effects"), 20).weight(760).color(#ffffff).fillWidth(); stack { symbol("x", 17).color(#ffffff) }.size(34, 34).round(17).background(#ffffff1f).press(0.85).onTap { panel = ""; idle = 0; screen_() } }
+        if panel == "queue" { scroll(across: true) { row(gap: 7) { quiet_("Add", "plus", { let k = FILMS.copy(); k.addAll(SONGS); let f = files.pick(kinds: k, many: true, from: files.folder("Videos")); if f != none { add_(kind(f) == "list" ? f : [f]) } }); quiet_("Keep as a list", "floppy-disk", { keepList() }); if queue.count > 1 { quiet_("Clear", "trash", { queue = queue.filter({ it.id == here_?.id }) }) } } }.height(40)
+            scroll(to: here_?.id) { column(gap: 2, align: .fill) { for i, q in queue { let x = q; let on = q.id == here_?.id; let n = i; row(gap: 12) { if on { waves_() } else { face_(q.path, 42, 42, 10) }; column(gap: 2, align: .start) { text((q.name), 14.5).weight(600).color(on ? ORANGE : #ffffff).lines(1); if (known[q.path]?.len ?? 0) > 0 { text(clockText(known[q.path].len), 12.5).digits().color(#ffffff90) } }.fillWidth(); if not on { stack { symbol("x", 15).color(#ffffff90) }.size(38, 38).press(0.82).onTap { queue = queue.filter({ it.id != x.id }) } } }.padding(8, 6).round(15).background(on ? #ff880026 : .clear).press(0.98).id(q.id).onTap { start_(x) }.context { command("Higher", symbol: "arrow-up", disabled: n == 0) { queue.swap(n, n - 1); queue = queue }; command("Take out", symbol: "x", disabled: on) { queue = queue.filter({ it.id != x.id }) } }.enter(.up).exit(.fade) } } }.fill()
+        } else if panel == "facts" { scroll { column(gap: 12, align: .fill) { if facts == none { ring(none, 26) } else { for p in facts { column(gap: 6, align: .fill) { row(gap: 8) { symbol(p.kind == "picture" ? "film-strip" : p.kind == "sound" ? "waveform" : "subtitles", 17).color(ORANGE); text(t(p.kind == "picture" ? "Picture" : p.kind == "sound" ? "Sound" : "Subtitles"), 15).weight(680).color(#ffffff) }; for f in rows_(p) { row(gap: 10, align: .start) { text(f[0], 13.5).color(#ffffff90).width(126); text((f[1]), 13.5).color(#ffffff).lines(3).fillWidth() } } }.padding(16, 14).round(20).background(#ffffff10) } }; if here_ != none { text((here_.path), 12).color(#ffffff80).mono().leading(1.35) } } }.fill()
+        } else { scroll { column(gap: 20, align: .fill) {
+            column(gap: 14, align: .fill) { row { text("Equalizer", 16).weight(660).color(#ffffff); gap(); toggle(e.on) { v in e.on = v; me_.equal = e; equal_() } }
+                stack { row(gap: 8) { text(e.name == "" ? t("Your own") : (e.name), 14).weight(560).color(#ffffff).lines(1); symbol("caret-down", 13).color(#ffffff) }.padding(15, 9).round(18).background(#ffffff1c).press(0.95).menu { for p in presets ?? [] { let x = p; command((p.name), on: e.name == p.name) { me_.equal = [on: true, pre: x.pre, bands: x.bands.copy(), name: x.name]; equal_() } } } }.at(0, 0.5)
+                row(gap: 0) { column(gap: 7, align: .center) { upright(e.pre, -20, 20, 150, { v in e.on = true; e.pre = round(v, to: 1); me_.equal = e; equal_() }); text("All", 9.5).color(#ffffffa0) }; for i, b in BANDS { let n = i; column(gap: 7, align: .center) { upright(e.bands[i], -20, 20, 150, { v in band_(n, v) }); text((b), 9.5).digits().color(#ffffffa0) } } }.spread("between").opacity(e.on ? 1 : 0.5) }
+            value_("Speed", me_.speed, 0.25, 4, 1, { v in speed_(abs(v - 1) < 0.06 ? 1 : v) }, str(me_.speed) + "×")
+            value_("Louder than usual", me_.loud, 0, 200, 100, { v in loud_(abs(v - 100) < 6 ? 100 : v) }, str(me_.loud) + " %")
+            if made?.film == true { value_("Subtitles", late.sub, -10, 10, 0, { v in late.sub = round(v, to: 2); late = late; vlc_("late", [sub: late.sub]) }, (late.sub > 0 ? "+" : "") + str(late.sub) + " s"); value_("Sound", late.sound, -5, 5, 0, { v in late.sound = round(v, to: 2); late = late; vlc_("late", [sound: late.sound]) }, (late.sound > 0 ? "+" : "") + str(late.sound) + " s") }
+            text("More than nothing means later. A press on the number puts it back.", 13).color(#ffffff90).leading(1.35) }.padding(bottom: 14) }.fill() }
+    }.padding(left: 20, right: 20, top: 9, bottom: app.bottom + 6).width(wide).height(flat ? h : h * (panel == "queue" ? 0.72 : 0.62)).round(flat ? 0 : 34).background(#1b1b1df5).at(flat ? 1 : 0.5, 1).id("leaf").enter(flat ? .right : .up).exit(flat ? .right : .down)
+}.fill() }
+
+let WHAT = [
+    ["Not affiliated", "This is not an official app. VideoLAN neither made, approves nor supports it. “VLC”, “VideoLAN” and the cone are trademarks of VideoLAN and only say with what this app plays."],
+    ["What is VLC in it", "libVLC 3 as VideoLAN builds it for Android. Pages, lists and everything one sees are made for astraOS."],
+    ["What stays with the original", "Playing to a television, browsing shared folders, and changing the colours of a film. For that there is the VLC by VideoLAN, in the Market among the apps for Android."],
+    ["Your things", "Where you stopped, your lists and folders are kept on this phone only. The app asks nothing of the internet by itself."],
+    ["Free software", "The app is under the GNU GPL 3 or later, libVLC under the GNU LGPL 2.1 or later. The icon belongs to VideoLAN."]]
+component infoBody() { column(gap: 14, align: .fill) {
+    row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("VLC (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "VideoLAN")) }.fillWidth() }
+    stack { column(gap: 13, align: .start) { for f in WHAT { fact(t(f[0]), t(f[1])) } }.padding(18, 16).round(22).background(.field).fillWidth() }
+    for l in [["Source of this app", "https://github.com/tsryzenstech/vlc-for-astraos"], ["VideoLAN", "https://www.videolan.org"], ["Source of libVLC", "https://code.videolan.org/videolan/vlc"], ["Give something to VideoLAN", "https://www.videolan.org/contribute.html"]] { row(gap: 9) { symbol("arrow-square-out", 16).color(.text2); text(l[0], 14) }.padding(10, 8).round(10).press(0.97).onTap { app.open(l[1]) } }
+} }
+component settingsPage() { column(gap: 0, align: .fill) { row(gap: 6) { stack { symbol("caret-left.bold", 21).color(ORANGE) }.size(42, 42).press(0.85).onTap { form = "" }; text("Settings", 19).weight(720).fillWidth() }.padding(left: 8, right: 16, top: app.top + 6, bottom: 4); scroll { column(gap: 18, align: .fill) {
+    group("Playing") { setting("Go on where I stopped", sub: "Films and long pieces of music, from 15 seconds on.", symbol: "clock-counter-clockwise") { toggle($me_.near) }; setting("Let the graphics chip decode", sub: "Saves the battery. Switch it off when a picture shows faults.", symbol: "cpu") { toggle($me_.card) } }
+    group("Language") { setting("Sound", symbol: "translate") { picker(TONGUES, $me_.tongue) }; setting("Subtitles", symbol: "subtitles") { let l = TONGUES.copy(); l.insert(1, [id: "none", name: "None"]); picker(l, $me_.sub) }; setting("Size of the subtitles", symbol: "text-aa") { stack { row(gap: 7) { text(me_.words < 90 ? "S" : me_.words < 120 ? "M" : me_.words < 160 ? "L" : "XL", 15).weight(560); symbol("caret-up-down", 13).color(.text2) }.padding(13, 8).round(12).background(.field).press(0.95).menu { for x in [["S", 75], ["M", 100], ["L", 140], ["XL", 180]] { let v = x; command(v[0], on: me_.words == v[1]) { me_.words = v[1]; anew_() } } } } } }
+    group("On this phone") { setting("What was played and where it stopped", symbol: "eye-slash") { button("Forget") { past = []; seen = [:]; streams = []; hint_("Forgotten", "check") } } }
+    infoBody()
+}.padding(left: 16, right: 16, top: 8, bottom: app.bottom + 24) }.fill() }.fill().background(.window) }
+
+window main "VLC (for astraOS)", width: 384, height: 832 { let w = win.width; let h = win.height; let k = me_.tab; let up = big__()
+    if panel != "" { app.back { panel = ""; screen_() } } else if up { app.back { if made?.film == true and side { side = false; screen_() } else { small_() } } } else if form != "" { app.back { form = "" } } else if k != "home" { app.back { me_.tab = "home"; find = "" } }
+    stack { if up { stack { gap() }.fill().background(#000000).bare(edges: true, dark: true) } else { stack { gap() }.fill().background(.window).bare(edges: true) }
+        if form == "settings" { settingsPage().enter(.right).exit(.right) } else {
+            stack { if k == "films" { filmsPage(w) } else if k == "songs" { songsPage() } else if k == "net" { netPage() } else { homePage() } }.fill().id(k).enter(.up).exit(.fade)
+            column(gap: 8, align: .fill) { gap(); if here_ != none and not large { stack { waits_() }.padding(14, 0).enter(.up).exit(.down) }; foot_() }.fill() }
+        if up { stack { if made != none and made.film == false { songPage(w, h) } else { filmPage(w, h) } }.fill().dark().enter(.up).exit(.down) }
+        if up and panel != "" { leaf_(w, h).dark() }
+        if remark != none { toast().at(0.5, up ? 0 : 1).offset(0, up ? app.top + 56 : -(low_() - 4)).enter(.pop).exit(.fade) }
+    }.fill()
+}

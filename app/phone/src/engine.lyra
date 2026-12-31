@@ -1,0 +1,17 @@
+// On a phone libVLC is in the app itself (mobile/android/player/src/vlc in the repository of astraOS): it is asked with the same words as the
+// program beside the app on a computer, and says by "news" what happens.
+var engine = none
+var asks = [:]
+var leaving = false
+func begin_() { if engine != none { return }; engine = "here"; vlc_("loud", [x: me_.loud]); if me_.equal.on { equal_() } }
+/// After its settings were changed what plays begins anew, and goes on where it was.
+func anew_() { if here_ != none { start_(here_, way.t) } }
+on news(s) { if s.starts("{") { hear(s) } }
+/// Asks one thing and waits for the answer.
+func vlc(what, with = [:]) { let q = with.copy(); q["do"] = what; if what == "open" { q["words"] = me_.words }; try { return board.ask("vlc", q) } catch e { throw t(str(e)) } }
+func learnOne(f) {
+    known[f.path] = [time: f.time, len: 0]; let a = try media.about(f.path) ?? none; if a == none { return }
+    let song_ = (f.ext ?? "").lower() in SONGS; let still = files.path("app:stills/" + uuid() + ".jpg"); files.make(files.path("app:stills"))
+    if song_ ? a.picture == true : (a.w ?? 0) > 0 { try media.picture(f.path, still, song_ ? 0 : min((a.len ?? 0) * 0.12, 90), wide: 480) }
+    known[f.path] = [time: f.time, len: a.len ?? 0, w: song_ ? 0 : a.w ?? 0, h: song_ ? 0 : a.h ?? 0, still: files.exists(still) ? still : "", title: a.title ?? "", artist: a.artist ?? "", album: a.album ?? ""]
+}

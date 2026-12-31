@@ -12,19 +12,10 @@ every 1 { if here_ != none { idle += 1 }; if me_.tab == "discs" and here_ == non
 func bars() { return idle < 3 or way["is"] == "rests" or wrong != "" or panel != "" or not (made?.film ?? true) }
 func small_() { little = not little; idle = 0; if little { panel = ""; let r = (made?.w ?? 0) > 0 and made.h > 0 ? made.w / made.h : 16 / 9; if made?.film == false { win.little(340, 130) } else { let w = r > 1 ? 430 : 250; win.little(w, w / r) } } else { win.little() } }
 func side_(k) { panel = panel == k ? "" : k; idle = 0; if panel == "effects" { presets_() } }
-func menuNow() { let l = made?.titles ?? []; return l[made?.title ?? 0]?.menu == true }
 
-component subsMenu() { command("None", on: (made?.sub ?? -1) == -1) { vlc_("sub", [i: -1]) }; for s in made?.subs ?? [] { let x = s; command((s.name), on: made?.sub == s.id) { vlc_("sub", [i: x.id]) } }; line(); command("Open a file…", symbol: "folder-open") { words_() }; line(); command("Later", symbol: "plus", keys: "h") { late_("sub", late.sub + 0.05) }; command("Earlier", symbol: "minus", keys: "g") { late_("sub", late.sub - 0.05) } }
-component soundsMenu() { command("Off", on: (made?.sound ?? -1) == -1) { vlc_("sound", [i: -1]) }; for s in made?.sounds ?? [] { let x = s; command((s.name), on: made?.sound == s.id) { vlc_("sound", [i: x.id]) } }; line(); submenu("Channels") { for i, n in ["Stereo", "Left and right swapped", "Only left", "Only right", "Dolby Surround"] { let k = i + 1; command(n) { vlc_("channel", [i: k]) } } }; command("Later", symbol: "plus", keys: "k") { late_("sound", late.sound + 0.05) }; command("Earlier", symbol: "minus", keys: "j") { late_("sound", late.sound - 0.05) } }
-component chaptersMenu() { let i = 1; for c in made?.chapters ?? [] { let x = c; let n = i; command((c.name ?? "") == "" ? t("Chapter {}", n) + " · " + clockText(c.at) : c.name + " · " + clockText(c.at), on: way.t >= c.at and (made.chapters[n]?.at ?? 1e9) > way.t) { seek_(x.at) }; i += 1 }
-    if (made?.titles ?? []).count > 1 { line(); let k = 0; for x in made.titles { let n = k; command((x.name ?? "") == "" ? (x.menu ? t("Menu of the disc") : t("Title {}", n + 1)) + (x.long > 0 ? " · " + clockText(x.long) : "") : x.name, on: made.title == n) { vlc_("title", [i: n]) }; k += 1 } } }
-component speedMenu() { for v in [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4] { let x = v; command(v == 1 ? t("Normal") : str(v) + "×", on: me_.speed == v) { speed_(x) } } }
 component moreMenu() { command("Take a picture", symbol: "camera", keys: "cmd+s", disabled: made?.film != true) { shot_() }; command(span == none ? "Repeat from here…" : span[1] == none ? "…to here" : "No more repeating", symbol: "repeat") { span_() }; command("One frame on", symbol: "skip-forward", keys: "e", disabled: made?.film != true) { vlc_("frame") }; line()
     submenu("Shape of the picture") { for r in ["", "16:9", "4:3", "1:1", "16:10", "2.21:1", "2.35:1", "2.39:1", "5:4"] { let x = r; command(r == "" ? "As it is" : r, on: shape.ratio == r) { shape_("ratio", x) } } }; submenu("Cut off the edges") { for r in ["", "16:10", "16:9", "4:3", "1.85:1", "2.21:1", "2.35:1", "2.39:1", "5:3", "5:4", "1:1"] { let x = r; command(r == "" ? "Nothing" : r, on: shape.crop == r) { shape_("crop", x) } } }
     submenu("Smooth out lines") { for r in [["", "Off"], ["blend", "Blend"], ["bob", "Bob"], ["linear", "Linear"], ["x", "X"], ["yadif", "Yadif"], ["yadif2x", "Yadif 2x"], ["ivtc", "Film"]] { let x = r[0]; command(r[1], on: shape.comb == x) { shape_("comb", x) } } }; line(); command("What is in this file", symbol: "info", keys: "i") { side_("facts"); facts_() } }
-func shape_(k, x) { shape[k] = x; shape = shape; vlc_(k, [x: x]); flash_(k == "ratio" ? "frame-corners" : k == "crop" ? "crop" : "rows", x == "" ? t(k == "comb" ? "Off" : "As it is") : x) }
-func turn_(k) { let l = k == "ratio" ? ["", "16:9", "4:3", "1:1", "16:10", "2.35:1"] : ["", "16:10", "16:9", "1.85:1", "2.35:1", "4:3"]; let i = l.findIndex({ it == shape[k] }) ?? 0; shape_(k, l[(i + 1) % l.count]) }
-func track_(k) { let l = (k == "sub" ? made?.subs : made?.sounds) ?? []; if l.empty { return }; let now_ = k == "sub" ? made.sub : made.sound; let i = l.findIndex({ it.id == now_ }); let n = i == none ? l.first : i + 1 < l.count ? l[i + 1] : k == "sub" ? none : l.first; vlc_(k, [i: n?.id ?? -1]); flash_(k == "sub" ? "subtitles" : "translate", n?.name ?? t("None")) }
 
 component controls(w) { let wide = w > 760; let mid = w > 560; let playing = way["is"] != "rests"; column(gap: 7, align: .fill) {
     row(gap: 12) { text(clockText(floor(pulled != none ? pulled * way.of : way.t)), 12.5).weight(620).digits().color(#ffffff).width(56); time_(w - 200); text("−" + clockText(floor(max(0, way.of - way.t))), 12.5).weight(560).digits().color(#ffffffb0).width(60) }
@@ -45,11 +36,6 @@ component coverPage() { let a = made?.about; let z = min(win.width * 0.4, win.he
         column(gap: 6, align: .center) { text((titleOf()), 26).weight(780).color(#ffffff).lines(1).center(); let l = [a?.artist ?? "", a?.album ?? ""].filter({ it != "" }).join(" · "); if l != "" { text((l), 15).color(#ffffffb0).lines(1) }; if (a?.now ?? "") != "" { text((a.now), 14).weight(560).color(ORANGE).lines(1) } }.maxWidth(win.width - 80) }.offset(0, -36)
 }.fill() }
 
-let BANDS = ["60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k"]
-state presets = none
-func presets_() { if presets == none { spawn { let r = try vlc("presets"); if r != none { presets = r["is"] } } } }
-func band_(i, v) { let e = me_.equal; e.on = true; e.name = ""; e.bands[i] = round(v, to: 1); me_.equal = e; equal_() }
-state room = "sound"
 component sidePanel(h) { let e = me_.equal; let l = me_.look; column(gap: 12, align: .fill) {
     row { text(panel == "queue" ? t("What comes next") : panel == "facts" ? t("What is in this file") : t("Effects"), 16).weight(720).color(#ffffff); gap(); key_("x", "Close", { panel = "" }, 30) }
     if panel == "queue" { row(gap: 7) { quiet_("Add", "plus", { let k = FILMS.copy(); k.addAll(SONGS); let f = files.pick(kinds: k, many: true, from: files.folder("Videos")); if f != none { add_(kind(f) == "list" ? f : [f]) } }); quiet_("Keep as a list", "floppy-disk", { keepList() }); if queue.count > 1 { quiet_("Clear", "trash", { queue = queue.filter({ it.id == here_?.id }) }) } }
@@ -64,11 +50,6 @@ component sidePanel(h) { let e = me_.equal; let l = me_.look; column(gap: 12, al
             } else { column(gap: 18, align: .fill) { value_("Subtitles", late.sub, -10, 10, 0, { v in late.sub = round(v, to: 2); late = late; vlc_("late", [sub: late.sub]) }, (late.sub > 0 ? "+" : "") + str(late.sub) + " s"); value_("Sound", late.sound, -5, 5, 0, { v in late.sound = round(v, to: 2); late = late; vlc_("late", [sound: late.sound]) }, (late.sound > 0 ? "+" : "") + str(late.sound) + " s"); value_("Speed", me_.speed, 0.25, 4, 1, { v in speed_(abs(v - 1) < 0.06 ? 1 : v) }, str(me_.speed) + "×"); text("More than nothing means later. A press on the number puts it back.", 12.5).color(#ffffff90).leading(1.35) } } }.fill() }
 }.padding(18, 15).width(min(380, win.width - 60)).height(h).round(28).background(#161618d4).border(#ffffff1f, 1).shadow(34, 14) }
 component quiet_(name, sym, run) { row(gap: 6) { symbol(sym, 14).color(#ffffff); text(name, 12.5).weight(600).color(#ffffff).lines(1) }.padding(11, 7).round(15).background(#ffffff1c).press(0.92).onTap { run() } }
-component waves_() { let k = floor(now() * 2); row(gap: 3) { for i in 0..3 { stack { gap() }.size(4, way["is"] == "plays" ? 8 + (k * 7 + i * 11) % 17 : 6).round(2).background(ORANGE).spring("bouncy") } }.center().size(38, 38) }
-state facts = none
-func facts_() { facts = none; spawn { facts = (try vlc("inside"))?.parts ?? [] } }
-func rows_(p) { let o = [[t("Codec"), p.codec]]; if (p.w ?? 0) > 0 { o.add([t("Size"), str(p.w) + " × " + str(p.h)]) }; if (p.frames ?? 0) > 0 { o.add([t("Frames"), str(p.frames) + " /s"]) }; if (p.channels ?? 0) > 0 { o.add([t("Channels"), str(p.channels)]) }; if (p.hertz ?? 0) > 0 { o.add([t("Samples"), str(p.hertz) + " Hz"]) }; if (p.rate ?? 0) > 0 { o.add([t("Bit rate"), str(round(p.rate / 1000)) + " kb/s"]) }; if (p.lang ?? "") != "" { o.add([t("Language"), p.lang]) }; if (p.about ?? "") != "" { o.add([t("Name"), p.about]) }; return o }
-func keepList() { let f = files.save(t("Playlist") + ".m3u8"); if f == none { return }; let o = "#EXTM3U\n"; for q in queue { o += "#EXTINF:" + str(round(known[q.path]?.len ?? -1)) + "," + q.name + "\n" + q.path + "\n" }; try { files.write(f, o); hint_(t("Kept as “{}”", f.name), "floppy-disk") } catch e { hint_(str(e), "warning.fill", true) } }
 
 component playerPage() { let on = bars(); let w = win.width; let film = made?.film ?? false; stack {
     stack { gap() }.fill().background(#000000); if made != none and not film { coverPage() } else { image("live:vlc").fit().fill() }
@@ -90,7 +71,6 @@ let WHAT = [
     ["Protected discs", "The app does not open discs with a copy protection: the parts for that are not in it."],
     ["Your things", "Where you stopped, your lists and folders are kept on this computer only. The app asks nothing of the internet by itself."],
     ["Free software", "The app is under the GNU GPL 3 or later, libVLC under the GNU LGPL 2.1, some of its plugins under the GNU GPL 2 or later. The icon belongs to VideoLAN."]]
-component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }
 component infoBody() { column(gap: 14, align: .fill) {
     row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("VLC (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "VideoLAN")) } }
     column(gap: 13, align: .start) { for f in WHAT { fact(t(f[0]), t(f[1])) } }.padding(18, 16).round(14).background(.field).fillWidth()
@@ -98,7 +78,6 @@ component infoBody() { column(gap: 14, align: .fill) {
 } }
 window info "App Info", width: 500, height: 660, minWidth: 380 { scroll { infoBody().padding(22).padding(top: 48) }.fill() }
 
-let TONGUES = [[id: "", name: "As in the file"], [id: "it,ita", name: "Italiano"], [id: "en,eng", name: "English"], [id: "de,deu,ger", name: "Deutsch"], [id: "es,spa", name: "Español"], [id: "fr,fra,fre", name: "Français"], [id: "pt,por", name: "Português"], [id: "ja,jpn", name: "日本語"], [id: "ru,rus", name: "Русский"]]
 component settingsSheet() { sheet(close: { form = "" }, width: 540) { row { heading("Settings"); gap(); iconButton("x", tip: "Close") { form = "" } }; scroll { column(gap: 16, align: .fill) {
     group("Playing") { setting("Go on where I stopped", sub: "Films and long pieces of music, from 15 seconds on.", symbol: "clock-counter-clockwise") { toggle($me_.near) }; setting("Let the graphics card decode", sub: "Saves the battery. Switch it off when a picture shows faults.", symbol: "cpu") { toggle($me_.card) } }
     group("Language") { setting("Sound", symbol: "translate") { picker(TONGUES, $me_.tongue) }; setting("Subtitles", symbol: "subtitles") { let l = TONGUES.copy(); l.insert(1, [id: "none", name: "None"]); picker(l, $me_.sub) }; setting("Size of the subtitles", sub: "What plays begins anew where it is.", symbol: "text-aa") { segment(["S", "M", "L", "XL"], me_.words < 90 ? 0 : me_.words < 120 ? 1 : me_.words < 160 ? 2 : 3) { v in me_.words = [75, 100, 140, 180][v]; anew_() } } }

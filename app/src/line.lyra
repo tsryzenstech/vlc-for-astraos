@@ -1,32 +1,7 @@
-// The way to libVLC: a small program beside the app (bin/engine.py) that is asked and answers.
-var engine = none
-var asks = [:]
-var nth = 0
-var falls = []
-var leaving = false
-var spared = false
 state broken = ""
 state way = [is: "none", t: 0, of: 0]     // how it plays just now: opens, waits, plays, rests, ends
 state made = none                         // what the thing that plays is made of: tracks, chapters, size, names
 
-func begin_() {
-    for f in ["vlc.tar.gz", "LICENCES.txt"] { try app.program(f) }
-    let pack = try app.program("vlc.tar.gz"); let p = try app.program("engine.py")
-    if p == none or pack == none and app.env("VLC_TRY") == none { broken = "This app does not run on this kind of computer"; return }
-    // (up to astraOS 27.1.2 "Now playing" writes over the first three functions that an app has given away: these are for it)
-    if not spared { spared = true; for i in 0..2 { try process.start(["true"], onEnd: { c in none }) { s in none } } }
-    try { engine = process.start(["env", "VLC_SUBS=" + str(me_.words), "python3", p, files.path("app:x").folder, pack ?? "", "vlc"], onEnd: { c in ended(c) }) { s in hear(s) } } catch e { broken = str(e); return }
-    vlc_("loud", [x: me_.loud]); if me_.equal.on { equal_() }; if me_.speed != 1 { me_.speed = 1 }
-}
-func ended(c) {
-    engine = none; let l = asks; asks = [:]; for k, g in l { g.open([wrong: "The player has stopped"]) }
-    if leaving { return }
-    falls = falls.filter({ it > now() - 60 }); falls.add(now()); let at = way.t; let what = here_
-    if falls.count > 3 { broken = "The player stops again and again"; shut(); return }
-    spawn { sleep(falls.count * 0.5); if engine == none { begin_(); if what != none and again_ { again_ = false; start_(what, at) } else { shut() } } }
-}
-var again_ = false        // after its settings were changed the player begins anew, and goes on where it was
-func anew_() { again_ = here_ != none; if engine != none { engine.end() } }
 func hear(s) {
     let m = try s.json(); if m == none { return }
     if m.on == "at" { if m.n == num_ { let old = way["is"]; way = [is: m["is"], t: m.t, of: m.of]; if old != m["is"] { live_() } else if floor(m.t) % 5 == 0 { live_() }; if floor(m.t) % 8 == 0 { keep() } } }
@@ -35,14 +10,6 @@ func hear(s) {
     else if m.on == "over" { if m.n == num_ { done_(m.wrong == true) } }
     else if m.on == "gone" { broken = m.why }
     else { let g = asks[str(m.id)]; if g != none { asks.remove(str(m.id)); g.open(m) } }
-}
-/// Asks one thing and waits for the answer.
-func vlc(what, with = [:]) {
-    if engine == none { throw t("The player has stopped") }
-    nth += 1; let k = str(nth); let g = gate(); asks[k] = g
-    let q = with.copy(); q["do"] = what; q["id"] = nth; engine.write(json(q, line: true) + "\n")
-    let r = g.wait(); if (r.wrong ?? "") != "" { throw t(r.wrong) }
-    return r["is"]
 }
 /// Says one thing and goes on; what goes wrong is shown.
 func vlc_(what, with = [:]) { spawn { try { vlc(what, with) } catch e { hint_(str(e), "warning.fill", true) } } }
@@ -121,12 +88,6 @@ func walk(d, o, kinds, deep) { for f in try files.list(d) ?? [] { if f.dir { if 
 func gather() { spawn { let o = []; let s = []; for d in [files.folder("Videos"), files.folder("Downloads")].filter({ (it ?? "") != "" }) { walk(d, o, FILMS, 0) }; for d in [files.folder("Music")] { walk(d, s, SONGS, 0) }; for d in places { walk(d, o, FILMS, 0); walk(d, s, SONGS, 0) }; films = one_(o).sorted(by: "time", down: true); songs = one_(s).sortBy({ it.name.lower() }) } }
 func one_(l) { let k = [:]; return l.filter({ let n = k[it.path] == none; k[it.path] = true; n }) }
 func learn(f) { let k = known[f.path]; if k != none and k.time == f.time or want.some({ it.path == f.path }) { return }; want.add(f); if reading < 2 { reading += 1; spawn { while not want.empty { let x = want.shift(); try learnOne(x) }; reading -= 1 } } }
-func learnOne(f) {
-    known[f.path] = [time: f.time, len: 0]; let r = process.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", f.path]); if not r.ok { return }
-    let j = r.text.json(); let v = (j.streams ?? []).find({ it.codec_type == "video" }); let g = j.format?.tags ?? [:]; let len = (j.format?.duration ?? "0").number() ?? 0; let song_ = (f.ext ?? "").lower() in SONGS; let still = files.path("app:stills/" + uuid() + ".jpg"); files.make(files.path("app:stills"))
-    if v != none { let c = ["ffmpeg", "-v", "quiet", "-y"]; if not song_ { c.addAll(["-ss", str(min(len * 0.12, 90))]) }; c.addAll(["-i", f.path, "-an", "-frames:v", "1", "-vf", "scale=480:-1", still]); try process.run(c) }
-    known[f.path] = [time: f.time, len: len, w: song_ ? 0 : v?.width ?? 0, h: song_ ? 0 : v?.height ?? 0, still: files.exists(still) ? still : "", title: g.title ?? g.TITLE ?? "", artist: g.artist ?? g.ARTIST ?? "", album: g.album ?? g.ALBUM ?? ""]
-}
 func discs_() { spawn { let l = try vlc("discs"); if l != none { discs = l } } }
 
 // What is opened
