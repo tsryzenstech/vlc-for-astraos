@@ -32,6 +32,9 @@ its queue, streams, equalizer, sound tracks, subtitles, chapters, a timer to fal
 library for Android (`org.videolan.android:libvlc-all`, LGPL 2.1 or later) and is part of the player that astraOS puts
 apps in (`mobile/android/player/src/vlc` in the repository of astraOS).
 
+Since 1.2: music by artist and by album, lists in the order one likes, how bright a film is with a finger on its left side,
+and a lock against fingers while a film plays.
+
 ## What it is made with
 
 - **[libVLC](https://www.videolan.org/vlc/libvlc.html)** 3.0.24 with its plugins and libraries, as Debian 13 builds

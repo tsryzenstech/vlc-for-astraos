@@ -9,7 +9,7 @@ func hello_() { if me_.tab == "discs" { discs_() } }
 every 1 { if here_ != none { idle += 1 }; if me_.tab == "discs" and here_ == none and floor(now()) % 4 == 0 { discs_() }; if remark != none and now() - remark.at > 3.4 { remark = none }; if sign_ != none and now() - sign_.at > 0.9 { sign_ = none } }
 
 // The player
-func bars() { return idle < 3 or way["is"] == "rests" or wrong != "" or panel != "" or not (made?.film ?? true) }
+func edges_() { return idle < 3 or way["is"] == "rests" or wrong != "" or panel != "" or not (made?.film ?? true) }
 func small_() { little = not little; idle = 0; if little { panel = ""; let r = (made?.w ?? 0) > 0 and made.h > 0 ? made.w / made.h : 16 / 9; if made?.film == false { win.little(340, 130) } else { let w = r > 1 ? 430 : 250; win.little(w, w / r) } } else { win.little() } }
 func side_(k) { panel = panel == k ? "" : k; idle = 0; if panel == "effects" { presets_() } }
 
@@ -51,7 +51,7 @@ component sidePanel(h) { let e = me_.equal; let l = me_.look; column(gap: 12, al
 }.padding(18, 15).width(min(380, win.width - 60)).height(h).round(28).background(#161618d4).border(#ffffff1f, 1).shadow(34, 14) }
 component quiet_(name, sym, run) { row(gap: 6) { symbol(sym, 14).color(#ffffff); text(name, 12.5).weight(600).color(#ffffff).lines(1) }.padding(11, 7).round(15).background(#ffffff1c).press(0.92).onTap { run() } }
 
-component playerPage() { let on = bars(); let w = win.width; let film = made?.film ?? false; stack {
+component playerPage() { let on = edges_(); let w = win.width; let film = made?.film ?? false; stack {
     stack { gap() }.fill().background(#000000); if made != none and not film { coverPage() } else { image("live:vlc").fit().fill() }
     if wrong != "" { column(gap: 12, align: .center) { cone_(110); text((wrong), 17).weight(680).color(#ffffff).center(); text((here_.name), 13).color(#ffffff90).lines(1) }.maxWidth(w - 80) } else if way["is"] in ["opens", "waits"] { ring(none, 46).enter(.fade) }
     stack { gap() }.fill().background(#ffffff).opacity(now() - white < 0.12 ? 0.8 : 0)

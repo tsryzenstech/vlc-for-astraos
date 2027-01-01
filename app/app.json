@@ -1,7 +1,7 @@
 {
   "id": "vlc-for-astraos",
   "name": "VLC (for astraOS)",
-  "version": "1.1",
+  "version": "1.2",
   "author": "ryzen's tech!",
   "about": "VLC on astraOS, with a window drawn anew and Bubble Motion: films, music, discs and streams, equalizer, subtitles, chapters. Plays with libVLC by VideoLAN. Unofficial app, not affiliated with VideoLAN.",
   "icon": "icon.png",

@@ -1,0 +1,31 @@
+// What came with 1.2: artists and albums, the order of the lists, how bright the film is, and a lock against fingers.
+save part_ = "songs"
+save order_ = [films: "time", songs: "name"]
+state inside = none      // the artist or the album that is open: [kind, name]
+state locked = false     // a film that no finger moves
+state light_ = none      // how bright the film is; none: as the phone is
+let PARTS = [["songs", "Songs"], ["artists", "Artists"], ["albums", "Albums"]]
+let ORDERS = [["name", "Name"], ["time", "Newest first"], ["len", "Length"]]
+
+func inOrder(l, k) { return k == "time" ? l.sorted(by: "time", down: true) : k == "len" ? l.sorted(by: { known[it.path]?.len ?? 0 }, down: true) : l.sortBy({ title_(it).lower() }) }
+component order_knob(which) { let w = which; stack { symbol("sort-ascending", 20).color(.text) }.size(42, 42).round(21).background(.field).press(0.84).menu { for o in ORDERS { let x = o[0]; command(o[1], on: order_[w] == x) { order_[w] = x; order_ = order_ } } } }
+component cutPill(name, on, run) { text(name, 14).weight(630).color(on ? #ffffff : .text).lines(1).padding(16, 9).round(18).background(on ? ORANGE : .field).press(0.92).onTap { run() } }
+component parts_() { row(gap: 8) { for p in PARTS { let x = p[0]; cutPill(t(p[1]), part_ == x, { part_ = x; if x != "songs" { for f in songs ?? [] { learn(f) } } }) }; gap() }.padding(20, 0) }
+
+/// The songs by who made them, or by the album they are on.
+func heaps(l, k) { let o = [:]; for f in l { let a = known[f.path]; let n = ((k == "artists" ? a?.artist : a?.album) ?? "").trim(); if n == "" { n = k == "artists" ? t("Unknown artist") : t("Unknown album") }; if o[n] == none { o[n] = [name: n, songs: [], who: a?.artist ?? "", still: ""] }; o[n].songs.add(f); if o[n].still == "" { o[n].still = a?.still ?? "" } }; return o.values().sortBy({ it.name.lower() }) }
+component heap_(x, w, k) { let y = x; let z = k; column(gap: 8, align: k == "artists" ? .center : .start) { stack { if x.still != "" { photo(x.still).fill() } else { stack { gap() }.fill().background(gradient(#5a3408, #241503, kind: "slant")); symbol(k == "artists" ? "user.fill" : "vinyl-record.fill", w * 0.36).color(#ffffff90) } }.size(w, w).round(k == "artists" ? w / 2 : 18).clip().shadow(12, 5)
+    text((x.name), 14).weight(640).lines(1); small(x.songs.count == 1 ? t("1 song") : t("{} songs", x.songs.count)) }.width(w).press(0.96).id(x.name).onTap { inside = [kind: z, name: y.name] } }
+component heapsPage(w, l, k) { let n = max(2, floor(w / 190)); let tw = floor((w - 40 - (n - 1) * 16) / n); stack { grid(columns: n, gap: 18) { for x in heaps(l, k) { heap_(x, tw, k) } } }.padding(20, 4) }
+component insidePage() { let x = heaps(songs ?? [], inside.kind).find({ it.name == inside.name }); column(gap: 0, align: .fill) {
+    row(gap: 6) { stack { symbol("caret-left.bold", 21).color(ORANGE) }.size(42, 42).press(0.85).onTap { inside = none }; gap() }.padding(left: 8, right: 16, top: app.top + 6, bottom: 0)
+    if x == none { nothing("music-notes", "No music yet", "") } else { scroll { column(gap: 18, align: .fill) { column(gap: 12, align: .center) { stack { heap_(x, 168, inside.kind) }; if inside.kind == "albums" and x.who != "" { text((x.who), 14.5).color(.text2).lines(1) } }.fillWidth()
+        row(gap: 10) { stack { big_("Play", "play.fill", { play_(x.songs) }).fillWidth() }.fillWidth(); stack { soft_("Shuffle", "shuffle", { play_(x.songs.shuffled()) }).fillWidth() }.fillWidth() }.padding(20, 0)
+        column(gap: 0, align: .fill) { for i, f in x.songs { line_of(f, x.songs, i) } } }.padding(top: 4, bottom: low_()) }.fill().id("in" + inside.name) } }.fill() }
+
+/// Up and down on the left: how bright it is.
+func bright_(v) { light_ = v; try board.ask("bright", v) }
+func dark_() { if light_ != none { light_ = none; try board.ask("bright", false) } }
+func lock_() { locked = true; idle = 9; screen_(); hint_("Locked. Touch the lock to open it", "lock.fill") }
+component lockPage() { stack { stack { gap() }.fill().background(#00000001).onTap { idle = idle < 4 ? 9 : 0 }.press(1)
+    if idle < 4 { row(gap: 9) { symbol("lock.fill", 19).color(#ffffff); text("Unlock", 15).weight(660).color(#ffffff) }.padding(20, 13).round(26).background(#000000a8).press(0.9).onTap { locked = false; idle = 0; screen_() }.at(0.5, 1).offset(0, -(app.bottom + 30)).enter(.pop).exit(.fade) } }.fill() }

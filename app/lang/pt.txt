@@ -156,3 +156,6 @@ Playing to a television, browsing shared folders, and changing the colours of a 
 Where you stopped, your lists and folders are kept on this phone only. The app asks nothing of the internet by itself. = Onde parou, as suas listas e pastas ficam só neste telefone. A app não pede nada à Internet por si própria.
 The app is under the GNU GPL 3 or later, libVLC under the GNU LGPL 2.1 or later. The icon belongs to VideoLAN. = A app está sob a GNU GPL 3 ou posterior, o libVLC sob a GNU LGPL 2.1 ou posterior. O ícone pertence à VideoLAN.
 Added lately = Adicionados há pouco
+Newest first = Mais recentes primeiro
+Lock the screen = Bloquear o ecrã
+Locked. Touch the lock to open it = Bloqueado. Toque no cadeado para abrir
